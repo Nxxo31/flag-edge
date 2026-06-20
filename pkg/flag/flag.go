@@ -8,10 +8,10 @@ import "time"
 
 // Flag representa un feature flag configurable
 type Flag struct {
-	Key              string
-	Enabled          bool
+	Key               string
+	Enabled           bool
 	RolloutPercentage int // 0-100
-	UpdatedAt        time.Time
+	UpdatedAt         time.Time
 }
 
 // EvaluationRequest representa una solicitud de evaluación de un flag

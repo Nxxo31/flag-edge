@@ -21,10 +21,10 @@ import (
 // Mantiene un snapshot local de flags para evaluación sin red y sincroniza
 // en background mediante polling.
 type Client struct {
-	baseURL   string
-	flags     map[string]flag.Flag
-	mu        sync.RWMutex
-	interval  time.Duration
+	baseURL    string
+	flags      map[string]flag.Flag
+	mu         sync.RWMutex
+	interval   time.Duration
 	httpClient *http.Client
 }
 
@@ -33,8 +33,8 @@ type Client struct {
 // para descargar la configuración.
 func NewClient(baseURL string) *Client {
 	return &Client{
-		baseURL: strings.TrimRight(baseURL, "/"),
-		flags:   make(map[string]flag.Flag),
+		baseURL:  strings.TrimRight(baseURL, "/"),
+		flags:    make(map[string]flag.Flag),
 		interval: 5 * time.Second,
 		httpClient: &http.Client{
 			Timeout: 10 * time.Second,

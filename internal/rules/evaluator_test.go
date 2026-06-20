@@ -16,8 +16,8 @@ import (
 // TestEvaluateDisabled verifica que un flag deshabilitado siempre devuelva false
 func TestEvaluateDisabled(t *testing.T) {
 	f := flag.Flag{
-		Key:             "test-flag",
-		Enabled:         false,
+		Key:               "test-flag",
+		Enabled:           false,
 		RolloutPercentage: 50, // Should be ignored
 	}
 
@@ -37,8 +37,8 @@ func TestEvaluateDisabled(t *testing.T) {
 // TestEvaluateAlwaysOn verifica que un flag con rollout 100% siempre devuelva true
 func TestEvaluateAlwaysOn(t *testing.T) {
 	f := flag.Flag{
-		Key:             "test-flag",
-		Enabled:         true,
+		Key:               "test-flag",
+		Enabled:           true,
 		RolloutPercentage: 100,
 	}
 
@@ -58,8 +58,8 @@ func TestEvaluateAlwaysOn(t *testing.T) {
 // TestEvaluateNeverOn verifica que un flag con rollout 0% siempre devuelva false
 func TestEvaluateNeverOn(t *testing.T) {
 	f := flag.Flag{
-		Key:             "test-flag",
-		Enabled:         true,
+		Key:               "test-flag",
+		Enabled:           true,
 		RolloutPercentage: 0,
 	}
 
@@ -79,8 +79,8 @@ func TestEvaluateNeverOn(t *testing.T) {
 // TestEvaluateRolloutDeterministic verifica hash determinístico y bucketing
 func TestEvaluateRolloutDeterministic(t *testing.T) {
 	f := flag.Flag{
-		Key:             "test-flag",
-		Enabled:         true,
+		Key:               "test-flag",
+		Enabled:           true,
 		RolloutPercentage: 25, // 25%
 	}
 

@@ -17,8 +17,8 @@ func TestMemoryStore_CRUD(t *testing.T) {
 
 	// Test CreateFlag
 	f1 := flag.Flag{
-		Key:              "flag-1",
-		Enabled:          true,
+		Key:               "flag-1",
+		Enabled:           true,
 		RolloutPercentage: 50,
 	}
 	err := store.CreateFlag(f1)
@@ -56,8 +56,8 @@ func TestMemoryStore_CRUD(t *testing.T) {
 
 	// Test UpdateFlag
 	f2 := flag.Flag{
-		Key:              "flag-1",
-		Enabled:          false,
+		Key:               "flag-1",
+		Enabled:           false,
 		RolloutPercentage: 75,
 	}
 	err = store.UpdateFlag(f2)
@@ -89,8 +89,8 @@ func TestMemoryStore_CRUD(t *testing.T) {
 
 	// Test ListFlags
 	f4 := flag.Flag{
-		Key:              "flag-2",
-		Enabled:          true,
+		Key:               "flag-2",
+		Enabled:           true,
 		RolloutPercentage: 0,
 	}
 	err = store.CreateFlag(f4)
@@ -158,8 +158,8 @@ func TestMemoryStore_ConcurrentAccess(t *testing.T) {
 	for i := 0; i < 10; i++ {
 		go func(id int) {
 			f := flag.Flag{
-				Key:              fmt.Sprintf("flag-%d", id),
-				Enabled:          id%2 == 0,
+				Key:               fmt.Sprintf("flag-%d", id),
+				Enabled:           id%2 == 0,
 				RolloutPercentage: id * 10,
 			}
 			if err := store.CreateFlag(f); err != nil {

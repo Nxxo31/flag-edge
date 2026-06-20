@@ -6,7 +6,6 @@ package rules
 
 import (
 	"hash/fnv"
-	
 
 	"github.com/sebas/flag-edge/pkg/flag"
 )
@@ -17,9 +16,9 @@ import (
 // 2. Si flag.RolloutPercentage == 100 → true
 // 3. Si flag.RolloutPercentage == 0 → false
 // 4. Si rollout intermedio:
-//    - hash(userID) → valor uint32
-//    - bucket = hash % 100 (valor 0-99)
-//    - enabled = bucket < flag.RolloutPercentage
+//   - hash(userID) → valor uint32
+//   - bucket = hash % 100 (valor 0-99)
+//   - enabled = bucket < flag.RolloutPercentage
 func Evaluate(f flag.Flag, req flag.EvaluationRequest) flag.EvaluationResult {
 	// Caso 1: flag deshabilitado
 	if !f.Enabled {
