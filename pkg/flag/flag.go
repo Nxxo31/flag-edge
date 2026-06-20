@@ -6,22 +6,29 @@ package flag
 
 import "time"
 
-// Flag representa un feature flag configurável
+// Flag representa un feature flag configurable
 type Flag struct {
-	Key             string
-	Enabled         bool
+	Key              string
+	Enabled          bool
 	RolloutPercentage int // 0-100
-	UpdatedAt       time.Time
+	UpdatedAt        time.Time
 }
 
 // EvaluationRequest representa una solicitud de evaluación de un flag
 type EvaluationRequest struct {
-	UserID   string
-	FlagKey  string
+	UserID  string
+	FlagKey string
 }
 
 // EvaluationResult representa el resultado de evaluar un flag
 type EvaluationResult struct {
 	Enabled bool
 	Reason  string // ej: "flag_disabled", "rollout", "always_on"
+}
+
+// ConfigSnapshot es un documento compilado con todas las reglas
+// que el SDK descarga del servidor y usa para evaluación local sin red.
+type ConfigSnapshot struct {
+	Flags     []Flag    `json:"flags"`
+	Generated time.Time `json:"generated"`
 }

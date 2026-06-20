@@ -1,0 +1,204 @@
+// Copyright 2026 The flag-edge Authors. All rights reserved.
+// Use of this source code is governed by a MIT-style
+// license that can be found in the LICENSE file.
+
+package server
+
+import (
+	"encoding/json"
+	"log"
+	"net/http"
+	"time"
+
+	"github.com/gorilla/mux"
+	"github.com/sebas/flag-edge/internal/auth"
+	"github.com/sebas/flag-edge/internal/rules"
+	"github.com/sebas/flag-edge/internal/store"
+	"github.com/sebas/flag-edge/pkg/flag"
+)
+
+// Server representa el servidor HTTP de la API
+type Server struct {
+	router *mux.Router
+	store  store.Store
+}
+
+// NewServer crea una nueva instancia del servidor
+func NewServer(s store.Store) *Server {
+	srv := &Server{
+		router: mux.NewRouter(),
+		store:  s,
+	}
+
+	srv.routes()
+	return srv
+}
+
+// routes registra todas las rutas de la API
+func (s *Server) routes() {
+	// Health check (público)
+	s.router.HandleFunc("/health", s.health).Methods(http.MethodGet)
+
+	// Flags lectura pública (para SDK polling)
+	s.router.HandleFunc("/flags", s.listFlags).Methods(http.MethodGet)
+	s.router.HandleFunc("/flags/{key}", s.getFlag).Methods(http.MethodGet)
+
+	// Endpoints protegidos que requieren auth
+	protected := s.router.PathPrefix("").Subrouter()
+	protected.Use(auth.APIKeyMiddleware)
+	protected.HandleFunc("/flags", s.createFlag).Methods(http.MethodPost)
+	protected.HandleFunc("/flags/{key}", s.updateFlag).Methods(http.MethodPut)
+	protected.HandleFunc("/flags/{key}", s.deleteFlag).Methods(http.MethodDelete)
+	protected.HandleFunc("/evaluate", s.evaluate).Methods(http.MethodPost)
+
+	// Config snapshot para SDKs (público para que SDKs polling lo consuman)
+	s.router.HandleFunc("/config", s.getConfig).Methods(http.MethodGet)
+}
+
+// health responde con OK
+func (s *Server) health(w http.ResponseWriter, r *http.Request) {
+	json.NewEncoder(w).Encode(map[string]string{"status": "ok"})
+}
+
+// listFlags responde con todos los flags
+func (s *Server) listFlags(w http.ResponseWriter, r *http.Request) {
+	flags := s.store.ListFlags()
+	json.NewEncoder(w).Encode(flags)
+}
+
+// getFlag responde con un flag especifico
+func (s *Server) getFlag(w http.ResponseWriter, r *http.Request) {
+	key := mux.Vars(r)["key"]
+
+	f, err := s.store.GetFlag(key)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusNotFound)
+		return
+	}
+
+	json.NewEncoder(w).Encode(f)
+}
+
+// createFlag crea un nuevo flag
+func (s *Server) createFlag(w http.ResponseWriter, r *http.Request) {
+	var f flag.Flag
+
+	if err := json.NewDecoder(r.Body).Decode(&f); err != nil {
+		http.Error(w, "invalid request body", http.StatusBadRequest)
+		return
+	}
+
+	if f.Key == "" {
+		http.Error(w, "flag key is required", http.StatusBadRequest)
+		return
+	}
+
+	if f.RolloutPercentage < 0 || f.RolloutPercentage > 100 {
+		http.Error(w, "rollout percentage must be between 0 and 100", http.StatusBadRequest)
+		return
+	}
+
+	if err := s.store.CreateFlag(f); err != nil {
+		http.Error(w, err.Error(), http.StatusConflict)
+		return
+	}
+
+	w.WriteHeader(http.StatusCreated)
+	json.NewEncoder(w).Encode(f)
+}
+
+// updateFlag actualiza un flag existente
+func (s *Server) updateFlag(w http.ResponseWriter, r *http.Request) {
+	key := mux.Vars(r)["key"]
+
+	var f flag.Flag
+	if err := json.NewDecoder(r.Body).Decode(&f); err != nil {
+		http.Error(w, "invalid request body", http.StatusBadRequest)
+		return
+	}
+
+	f.Key = key
+
+	if f.RolloutPercentage < 0 || f.RolloutPercentage > 100 {
+		http.Error(w, "rollout percentage must be between 0 and 100", http.StatusBadRequest)
+		return
+	}
+
+	if err := s.store.UpdateFlag(f); err != nil {
+		http.Error(w, err.Error(), http.StatusNotFound)
+		return
+	}
+
+	json.NewEncoder(w).Encode(f)
+}
+
+// deleteFlag elimina un flag existente
+func (s *Server) deleteFlag(w http.ResponseWriter, r *http.Request) {
+	key := mux.Vars(r)["key"]
+
+	if err := s.store.DeleteFlag(key); err != nil {
+		http.Error(w, err.Error(), http.StatusNotFound)
+		return
+	}
+
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// getConfig devuelve el snapshot compilado de configuración para los SDKs
+func (s *Server) getConfig(w http.ResponseWriter, r *http.Request) {
+	flags := s.store.ListFlags()
+
+	snapshot := flag.ConfigSnapshot{
+		Flags:     flags,
+		Generated: time.Now(),
+	}
+
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Cache-Control", "no-cache")
+	json.NewEncoder(w).Encode(snapshot)
+}
+
+// evaluate evalua un flag para un usuario
+func (s *Server) evaluate(w http.ResponseWriter, r *http.Request) {
+	var req flag.EvaluationRequest
+
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		http.Error(w, "invalid request body", http.StatusBadRequest)
+		return
+	}
+
+	if req.UserID == "" || req.FlagKey == "" {
+		http.Error(w, "userId and flagKey are required", http.StatusBadRequest)
+		return
+	}
+
+	f, err := s.store.GetFlag(req.FlagKey)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusNotFound)
+		return
+	}
+
+	result := rules.Evaluate(f, req)
+	json.NewEncoder(w).Encode(result)
+}
+
+// jsonError escribe un error JSON en la respuesta
+func jsonError(w http.ResponseWriter, msg string, code int) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(code)
+	json.NewEncoder(w).Encode(map[string]string{"error": msg})
+}
+
+// loggingMiddleware registra cada request
+func loggingMiddleware(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		start := time.Now()
+		log.Printf("%s %s %s", r.Method, r.URL.Path, time.Since(start))
+		next.ServeHTTP(w, r)
+	})
+}
+
+// Handler devuelve el router para usar con http.ListenAndServe
+func (s *Server) Handler() http.Handler {
+	return loggingMiddleware(s.router)
+}

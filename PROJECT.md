@@ -1,8 +1,8 @@
 # Flag Edge
 
 ## Status & Sprint
-- **Status**: Inicialización (sin implementación funcional)
-- **Sprint goal**: Crear estructura base y formalizar el proyecto para desarrollo futuro
+- **Status**: MVP V1 Completo - Implementación funcional de servidor, SDK y tests
+- **Sprint goal**: Implementar MVP V1 con CRUD básico, SDK con evaluación local y polling
 
 ## Problema
 Los servicios de feature flags comerciales (LaunchDarkly) son costosos a escala y añaden latencia de red en cada evaluación de flag. Equipos con requisitos de baja latencia (ej. e-commerce, trading) no pueden depender de una llamada de red por cada decisión de flag.
@@ -28,7 +28,7 @@ Servidor self-hosted open source; SaaS de pago con panel de experimentación, se
 - **Infraestructura:** CDN/edge cache opcional para servir configuración estática globalmente con baja latencia. Sin costo en MVP.
 - **Observabilidad:** Métricas de evaluación de flags (qué variante recibió cada usuario) para análisis posterior. Sin costo.
 - **Testing:** Tests de consistencia de reglas de segmentación (mismo usuario siempre recibe la misma variante — "sticky bucketing"). Sin costo.
-- **Seguridad:** Autenticación por SDK key con scopes (lectura de configuración vs. administración).
+- **Seguridad:** Autenticación por SDK key with scopes (lectura de configuración vs. administración).
 
 ## Requisitos funcionales (alcance MVP)
 - CRUD de feature flags con reglas de segmentación (on/off + rollout por porcentaje en el MVP).
@@ -47,7 +47,15 @@ El servidor central mantiene la fuente de verdad de las reglas. Los SDKs cliente
 ## MVP
 Servidor con CRUD básico de flags (on/off + rollout por porcentaje), SDK JS que evalúa localmente con sincronización por polling simple.
 
-**IMPORTANTE**: Para este proyecto, limita el alcance inicial estrictamente al MVP descrito. No implementar streaming en tiempo real, segmentación avanzada ni sticky bucketing en esta fase — esas funcionalidades pertenecen a V2/V3 y se abordarán en una iteración posterior.
+## Lo completado en este sprint
+✅ Servidor HTTP funcional con endpoints CRUD completos (GET, POST, PUT, DELETE)
+✅ Autenticación por API key simple (X-API-Key header)
+✅ SDK Go con polling y evaluación local sin red
+✅ Endpoint /config para snapshots de configuración compilados
+✅ Tests de unidad para reglas y almacenamiento
+✅ Tests de integración server + SDK
+✅ Makefile con comandos de build, test y run
+✅ Documentación actualizada con quickstart y ejemplos
 
 ## Roadmap
 - **V1:** CRUD básico + SDK con evaluación local + polling.
