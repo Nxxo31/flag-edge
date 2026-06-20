@@ -1,216 +1,275 @@
 # Flag Edge
 
-> Self-hosted feature flag service with local SDK evaluation for low-latency applications.
+> Feature flag system self-hosted con evaluación local en el cliente para baja latencia.
 
-[![Build Status](https://img.shields.io/github/actions/workflow/status/sebas/flag-edge/ci.yml)](https://github.com/sebas/flag-edge/actions)
-[![Go Report Card](https://goreportcard.com/badge/github.com/sebas/flag-edge)](https://goreportcard.com/report/github.com/sebas/flag-edge)
-[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://github.com/sebas/flag-edge/blob/main/LICENSE)
+Los servicios de feature flags comerciales (LaunchDarkly) son costosos a escala y añaden latencia de red en cada evaluación de flag. Flag Edge permite que la evaluación ocurra localmente en el SDK (sub-milisegundo) gracias a un modelo de configuración pre-compilada que se sincroniza en background.
 
-## Overview
-
-Flag Edge is a self-hosted feature flag service designed for teams that need low-latency flag evaluation without the cost or network dependency of commercial services like LaunchDarkly.
-
-The key innovation is **local evaluation**: the SDK downloads a compiled configuration snapshot and evaluates flags locally (sub-millisecond, no network calls per evaluation). Configuration updates are propagated via periodic polling (or streaming in future versions).
-
-## Architecture
+## Arquitectura
 
 ```
-┌─────────────────────┐       ┌──────────────────┐       ┌────────────────┐
-│  Flag-Edge Server   │◄─────│  Admin API       │◄─────│  SDK / CLI     │
-│  (Go + mux)         │       │  (HTTP: CRUD)    │       │  (any HTTP     │
-│                     │       │                  │       │   client)      │
-│  ┌──────────────┐   │       │  POST   /flags   │       │                │
-│  │ Memory Store │   │       │  GET    /flags   │       │                │
-│  │ (thread-safe)│   │       │  GET    /flags/:k  │      │                │
-│  └──────────────┘   │       │  DELETE /flags/:k  │      │                │
-│                     │       │  PATCH  /flags/:k  │      │                │
-│  ┌──────────────┐   │       └──────────────────┘       └────────────────┘
-│  │ Eval Engine  │   │
-│  └──────────────┘   │       ┌──────────────────────┐
-└─────────────────────┘       │ SDK Polling Endpoint │
-                              │ GET /config (snapshot) │
-                              └──────────────────────┘
+┌─────────────────┐     polling     ┌─────────────────────┐
+│   Application   │◄────────────────┤   flag-edge Server  │
+│   (SDK)         │                 │   (Go HTTP API)     │
+│                 │                 │                     │
+│  ┌───────────┐  │                 │  ┌──────────────┐   │
+│  │  Local    │◄─┤  /config        │  │  Memory      │   │
+│  │  Config   │  │                 │  │  Store       │   │
+│  │  Snapshot │  │                 │  │              │   │
+│  └─────┬─────┘  │                 │  │  ┌────────┐  │   │
+│        │        │                 │  │  │ Rules  │  │   │
+│        ▼        │                 │  │  │Engine  │  │   │
+│  ┌───────────┐  │                 │  │  └───┬────┘  │   │
+│  │ Evaluate  │  │                 │  │      │       │   │
+│  │  < 1ms    │  │                 │  │  ┌───▼────┐  │   │
+│  │  (no red) │  │                 │  │  │ CRUD   │  │   │
+│  └───────────┘  │                 │  │  │ API    │  │   │
+│                 │                 │  │  └───┬────┘  │   │
+└─────────────────┘                 │  │  ┌───▼───┐  │   │
+                                    │  │  │/health│  │   │
+                                    │  │  │/flags │  │   │
+                                    │  │  │/config│  │   │
+                                    │  │  │/evaluate│ │   │
+                                    └──┴──┴───────┴──┘   │
 ```
 
-### Key Components
+## MVP v1
 
-- **Server**: HTTP API for managing flags (CRUD) and serving config snapshots
-- **Store**: Thread-safe in-memory storage (Redis/Postgres planned for V2)
-- **SDK**: Lightweight client that caches config and evaluates flags locally
-- **Evaluation Engine**: Deterministic rollout using FNV-1a hash (sticky bucketing)
+- **Servidor**: CRUD completo de flags (on/off + rollout por porcentaje)
+- **SDK Cliente**: Evalúa flags localmente, sincroniza mediante polling simple
+- **Almacenamiento**: En memoria (para producción usar SQLite/Postgres/Redis)
+- **Autenticación**: API key para endpoints de administración (mutaciones)
+- **Público**: Endpoints de lectura para SDKs (`/flags`, `/config`, `/health`)
 
-## Quick Start
+## Empezando
 
-### 1. Build from source
+### Requisitos
+
+- Go 1.22+
+
+### Ejecutar localmente
 
 ```bash
-# Clone the repository
-git clone https://github.com/sebas/flag-edge.git
+# Clonar repositorio
+git clone https://github.com/tu-usuario/flag-edge.git
 cd flag-edge
 
-# Build the binary
-make build
-
-# Or simply:
+# Compilar
 go build -o flag-edge .
+
+# Ejecutar (usa API key por defecto en dev)
+./flag-edge
+# o especificar dirección
+./flag-edge -addr=:8080
 ```
 
-### 2. Run the server
+El servidor arrancará en `http://localhost:8080` y mostrará los endpoints disponibles.
 
-```bash
-# Development mode (uses default API key)
-make run-dev
+### Variables de entorno
 
-# Or manually:
-FLAGEDGE_API_KEY=dev-key-flag-edge-2026 PORT=8080 ./flag-edge
-```
+| Variable | Descripción | Default |
+|----------|-------------|---------|
+| `FLAGEDGE_API_KEY` | API key para autenticación en mutaciones (POST/PUT/DELETE) | `dev-key-flag-edge-2026` |
+| `ADDR` | Dirección para escuchar (sobrescribe flag `-addr`) | `localhost:8080` |
 
-The server will start on `http://localhost:8080`
+## Uso del SDK (Go)
 
-### 3. Use the Admin API
+```go
+package main
 
-Create your first flag:
+import (
+	"fmt"
+	"log"
+	"time"
 
-```bash
-curl -X POST http://localhost:8080/flags \
-  -H "Content-Type: application/json" \
-  -H "X-API-Key: dev-key-flag-edge-2026" \
-  -d '{
-    "key": "welcome-banner",
-    "enabled": true,
-    "rolloutPercentage": 50
-  }'
-```
+	"github.com/tu-usuario/flag-edge/internal/sdk"
+)
 
-### 4. Use the SDK (from any HTTP client)
+func main() {
+	// Crear cliente apuntando al servidor
+	client := sdk.NewClient("http://localhost:8080")
 
-Get the configuration snapshot:
+	// Configurar polling cada 10 segundos (opcional)
+	client.SetPollInterval(10 * time.Second)
 
-```bash
-curl http://localhost:8080/config
-```
+	// Iniciar polling en background
+	stopCh := client.StartPolling()
+	defer close(stopCh)
 
-Example response:
-```json
-{
-  "flags": [
-    {
-      "key": "welcome-banner",
-      "enabled": true,
-      "rolloutPercentage": 50,
-      "updatedAt": "2026-06-20T13:53:00Z"
-    }
-  ],
-  "generated": "2026-06-20T13:53:00Z"
+	// Esperar a que haya datos (opcional, para demo)
+	time.Sleep(1 * time.Second)
+
+	// Evaluar flags - SIN LLAMADA DE RED
+	enabled, err := client.Evaluate("user-123", "mi-flag")
+	if err != nil {
+		log.Fatalf("Error evaluando flag: %v", err)
+	}
+	fmt.Printf("Flag mi-flag para user-123: %v\n", enabled)
 }
 ```
 
-Evaluate a flag (simulating SDK local evaluation):
+### Uso del SDK (JavaScript - ejemplo básico)
 
-```bash
-curl -X POST http://localhost:8080/evaluate \
-  -H "Content-Type: application/json" \
-  -H "X-API-Key: dev-key-flag-edge-2026" \
-  -d '{
-    "userId": "user-123",
-    "flagKey": "welcome-banner"
-  }'
+```javascript
+class FlagEdgeClient {
+  constructor(baseUrl, pollInterval = 5000) {
+    this.baseUrl = baseUrl.endsWith('/') ? baseUrl.slice(0, -1) : baseUrl;
+    this.pollInterval = pollInterval;
+    this.flags = new Map();
+    this.pollTimer = null;
+  }
+
+  async poll() {
+    try {
+      const response = await fetch(`${this.baseUrl}/config`);
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      const snapshot = await response.json();
+      this.flags.clear();
+      for (const flag of snapshot.flags) {
+        this.flags.set(flag.key, flag);
+      }
+    } catch (error) {
+      console.warn("Flag polling failed:", error);
+    }
+  }
+
+  startPolling() {
+    this.poll(); // primera llamada inmediata
+    this.pollTimer = setInterval(() => this.poll(), this.pollInterval);
+  }
+
+  stopPolling() {
+    if (this.pollTimer) {
+      clearInterval(this.pollTimer);
+      this.pollTimer = null;
+    }
+  }
+
+  evaluate(userId, flagKey) {
+    const flag = this.flags.get(flagKey);
+    if (!flag) {
+      throw new Error(`Flag ${flagKey} not found in local snapshot`);
+    }
+
+    // Algoritmo de evaluación idéntico al del servidor (FNV hash)
+    if (!flag.enabled) return { enabled: false, reason: "flag_disabled" };
+    if (flag.rolloutPercentage === 100) return { enabled: true, reason: "always_on" };
+    if (flag.rolloutPercentage === 0) return { enabled: false, reason: "rollout_zero" };
+
+    // FNV-1a hash
+    let hash = 0x811c9dc5;
+    for (let i = 0; i < userId.length; i++) {
+      hash ^= userId.charCodeAt(i);
+      hash += (hash << 1) + (hash << 4) + (hash << 7) + (hash << 8) + (hash << 24);
+      hash >>>= 0; // Convert to unsigned 32-bit
+    }
+    const bucket = Math.abs(hash) % 100;
+    return {
+      enabled: bucket < flag.rolloutPercentage,
+      reason: "rollout"
+    };
+  }
+}
+
+// Uso
+const client = new FlagEdgeClient("http://localhost:8080");
+client.startPolling();
+
+// Esperar a que se complete el primer poll (en producción usar callbacks/Promises)
+setTimeout(() => {
+  try {
+    const result = client.evaluate("user-123", "mi-flag");
+    console.log(`Flag mi-flag: ${result.enabled} (${result.reason})`);
+  } catch (error) {
+    console.error(error);
+  }
+}, 100);
 ```
 
 ## API Reference
 
-### Admin Endpoints (require `X-API-Key` header)
+### Endpoints Públicos (sin auth)
 
-| Method | Endpoint | Description |
-|--------|----------|-------------|
-| `GET` | `/health` | Health check |
-| `GET` | `/flags` | List all flags |
-| `GET` | `/flags/{key}` | Get specific flag |
-| `POST` | `/flags` | Create new flag |
-| `PUT` | `/flags/{key}` | Update existing flag |
-| `DELETE` | `/flags/{key}` | Delete flag |
-| `POST` | `/evaluate` | Evaluate flag (server-side, for debugging) |
+| Método | Ruta | Descripción |
+|--------|------|-------------|
+| GET | `/health` | Health check |
+| GET | `/flags` | Lista todos los flags |
+| GET | `/flags/{key}` | Obtiene un flag específico |
+| GET | `/config` | **Para SDKs**: snapshot compilado de todos los flags |
 
-### SDK Endpoints (public, no auth required)
+### Endpoints Privados (requieren `X-API-Key` header)
 
-| Method | Endpoint | Description |
-|--------|----------|-------------|
-| `GET` | `/config` | Get compiled configuration snapshot |
-| `GET` | `/flags` | List flags (public for debugging) |
-| `GET` | `/flags/{key}` | Get specific flag (public for debugging) |
+| Método | Ruta | Descripción |
+|--------|------|-------------|
+| POST | `/flags` | Crea un nuevo flag |
+| PUT | `/flags/{key}` | Actualiza un flag existente |
+| DELETE | `/flags/{key}` | Elimina un flag |
+| POST | `/evaluate` | Evalúa un flag (server-side, para debugging) |
 
-## SDK Usage (Go)
+### Modelo de Flag
 
-```go
-import (
-	"github.com/sebas/flag-edge/internal/sdk"
-)
-
-func main() {
-	// Create client
-	client := sdk.NewClient("http://localhost:8080")
-	
-	// Initial sync
-	if err := client.Poll(); err != nil {
-		log.Fatalf("Failed to sync config: %v", err)
-	}
-	
-	// Start background polling (optional)
-	stop := client.StartPolling()
-	defer close(stop)
-	
-	// Evaluate flags locally (NO network call)
-	enabled, err := client.Evaluate("user-123", "welcome-banner")
-	if err != nil {
-		log.Fatalf("Evaluation failed: %v", err)
-	}
-	
-	if enabled.Enabled {
-		// Show welcome banner
-	}
+```json
+{
+  "key": "string",
+  "enabled": true,
+  "rolloutPercentage": 80,
+  "updatedAt": "2026-06-20T13:53:00Z"
 }
 ```
 
-## Configuration
+- `key`: identificador único del flag
+- `enabled`: si el flag está activo (si es false, siempre retorna disabled)
+- `rolloutPercentage`: porcentaje de usuarios que reciben el flag (0-100)
 
-| Variable | Description | Default |
-|----------|-------------|---------|
-| `PORT` | Server port | `8080` |
-| `FLAGEDGE_API_KEY` | API key for admin endpoints | `dev-key-flag-edge-2026` |
+### Modelo de ConfigSnapshot (para SDKs)
 
-## Development
-
-### Running Tests
-
-```bash
-# Run all tests
-make test
-
-# Run with verbose output
-go test -v ./...
+```json
+{
+  "flags": [ /* array de Flag objects */ ],
+  "generated": "2026-06-20T13:53:00Z"
+}
 ```
 
-### Code Style
+### Modelo de EvaluationRequest
+
+```json
+{
+  "userId": "string",
+  "flagKey": "string"
+}
+```
+
+### Modelo de EvaluationResult
+
+```json
+{
+  "enabled": true,
+  "reason": "always_on|rollout|flag_disabled|rollout_zero"
+}
+```
+
+## Desarrollo
+
+### Ejecutar tests
 
 ```bash
-make fmt
-make vet
+go test ./... -v
 ```
+
+### Generar cobertura
+
+```bash
+go test ./... -coverprofile=coverage.out
+go tool cover -html=coverage.out
+```
+
+## Licencia
+
+MIT - ve el archivo [LICENSE](LICENSE) para más detalles.
 
 ## Roadmap
 
-- **V1 (Current)**: CRUD API, SDK with local evaluation + polling, basic auth
-- **V2**: Real-time updates (SSE/WebSocket), advanced targeting, sticky bucketing
-- **V3**: SaaS dashboard, experiment analytics, multi-language SDKs
+- **V1**: ✅ CRUD básico + SDK con polling + eval local
+- **V2**: 🚧 Streaming en tiempo real (SSE/WebSocket), segmentación avanzada, sticky bucketing
+- **V3**: 📋 SaaS con panel de experimentación, análisis estadístico A/B, SDKs multi-lenguaje
 
-## Why Self-Hosted?
-
-- **Zero network latency** for flag evaluations
-- **No per-evaluation costs** (unlike commercial services)
-- **Data sovereignty** - flags and evaluation logic stay on your infrastructure
-- **Works offline** - SDK functions with last known good configuration
-- **Simple to operate** - single binary, minimal dependencies
-
-## License
-
-MIT © 2026 Sebas. See [LICENSE](LICENSE) for details.
+---
