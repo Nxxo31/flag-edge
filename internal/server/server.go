@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"log"
 	"net/http"
+	"sync"
 	"time"
 
 	"github.com/gorilla/mux"
@@ -19,15 +20,18 @@ import (
 
 // Server representa el servidor HTTP de la API
 type Server struct {
-	router *mux.Router
-	store  store.Store
+	router    *mux.Router
+	store     store.Store
+	sseSubMut sync.RWMutex
+	sseSubs   map[chan flag.ConfigSnapshot]struct{}
 }
 
 // NewServer crea una nueva instancia del servidor
 func NewServer(s store.Store) *Server {
 	srv := &Server{
-		router: mux.NewRouter(),
-		store:  s,
+		router:  mux.NewRouter(),
+		store:   s,
+		sseSubs: make(map[chan flag.ConfigSnapshot]struct{}),
 	}
 
 	srv.routes()
@@ -43,6 +47,10 @@ func (s *Server) routes() {
 	s.router.HandleFunc("/flags", s.listFlags).Methods(http.MethodGet)
 	s.router.HandleFunc("/flags/{key}", s.getFlag).Methods(http.MethodGet)
 
+	// Config snapshot para SDKs (público para que SDKs polling lo consuman)
+	s.router.HandleFunc("/config", s.getConfig).Methods(http.MethodGet)
+	s.router.HandleFunc("/config/stream", s.streamConfig).Methods(http.MethodGet)
+
 	// Endpoints protegidos que requieren auth
 	protected := s.router.PathPrefix("").Subrouter()
 	protected.Use(auth.APIKeyMiddleware)
@@ -50,9 +58,29 @@ func (s *Server) routes() {
 	protected.HandleFunc("/flags/{key}", s.updateFlag).Methods(http.MethodPut)
 	protected.HandleFunc("/flags/{key}", s.deleteFlag).Methods(http.MethodDelete)
 	protected.HandleFunc("/evaluate", s.evaluate).Methods(http.MethodPost)
+}
 
-	// Config snapshot para SDKs (público para que SDKs polling lo consuman)
-	s.router.HandleFunc("/config", s.getConfig).Methods(http.MethodGet)
+// notifyChangeAfterMutation se ejecuta después de una mutación (create/update/delete)
+// para notificar a todos los clientes SSE conectados.
+func (s *Server) notifyChangeAfterMutation() {
+	s.sseSubMut.Lock()
+	defer s.sseSubMut.Unlock()
+
+	flags := s.store.ListFlags()
+
+	snapshot := flag.ConfigSnapshot{
+		Flags:     flags,
+		Generated: time.Now(),
+	}
+
+	for ch := range s.sseSubs {
+		select {
+		case ch <- snapshot:
+			// Enviado
+		default:
+			// Cliente lento, omitir
+		}
+	}
 }
 
 // health responde con OK
@@ -105,6 +133,7 @@ func (s *Server) createFlag(w http.ResponseWriter, r *http.Request) {
 
 	w.WriteHeader(http.StatusCreated)
 	json.NewEncoder(w).Encode(f)
+	go s.notifyChangeAfterMutation()
 }
 
 // updateFlag actualiza un flag existente
@@ -130,6 +159,7 @@ func (s *Server) updateFlag(w http.ResponseWriter, r *http.Request) {
 	}
 
 	json.NewEncoder(w).Encode(f)
+	go s.notifyChangeAfterMutation()
 }
 
 // deleteFlag elimina un flag existente
@@ -142,6 +172,7 @@ func (s *Server) deleteFlag(w http.ResponseWriter, r *http.Request) {
 	}
 
 	w.WriteHeader(http.StatusNoContent)
+	go s.notifyChangeAfterMutation()
 }
 
 // getConfig devuelve el snapshot compilado de configuración para los SDKs
@@ -156,6 +187,44 @@ func (s *Server) getConfig(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("Cache-Control", "no-cache")
 	json.NewEncoder(w).Encode(snapshot)
+}
+
+// streamConfig implementa Server-Sent Events para notificar cambios de configuración en tiempo real.
+func (s *Server) streamConfig(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "text/event-stream")
+	w.Header().Set("Cache-Control", "no-cache")
+	w.Header().Set("Connection", "keep-alive")
+
+	ch := make(chan flag.ConfigSnapshot, 1)
+	s.sseSubMut.Lock()
+	s.sseSubs[ch] = struct{}{}
+	s.sseSubMut.Unlock()
+
+	defer func() {
+		s.sseSubMut.Lock()
+		delete(s.sseSubs, ch)
+		s.sseSubMut.Unlock()
+		close(ch)
+	}()
+
+	// Enviar snapshot inicial
+	flags := s.store.ListFlags()
+	json.NewEncoder(w).Encode(flag.ConfigSnapshot{Flags: flags, Generated: time.Now()})
+	if flusher, ok := w.(http.Flusher); ok {
+		flusher.Flush()
+	}
+
+	for {
+		select {
+		case snapshot := <-ch:
+			json.NewEncoder(w).Encode(snapshot)
+			if flusher, ok := w.(http.Flusher); ok {
+				flusher.Flush()
+			}
+		case <-r.Context().Done():
+			return
+		}
+	}
 }
 
 // evaluate evalua un flag para un usuario

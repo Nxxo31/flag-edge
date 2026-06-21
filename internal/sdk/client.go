@@ -95,6 +95,69 @@ func (c *Client) StartPolling() <-chan struct{} {
 	return stop
 }
 
+// StartPollingWithSSE intenta conectar vía SSE al endpoint /config/stream.
+// Si falla, hace fallback a polling periódico.
+// Devuelve un stop channel que al cerrarse detiene el polling/SSE.
+func (c *Client) StartPollingWithSSE() <-chan struct{} {
+	stop := make(chan struct{})
+	go func() {
+		// Intento de SSE
+		sseStop := c.startSSE(stop)
+		if sseStop != nil {
+			// SSE conectado exitosamente
+			return
+		}
+		// Fallback a polling
+		ticker := time.NewTicker(c.interval)
+		defer ticker.Stop()
+		c.Poll()
+		for {
+			select {
+			case <-ticker.C:
+				c.Poll()
+			case <-stop:
+				return
+			}
+		}
+	}()
+	return stop
+}
+
+// startSSE intenta conectar vía SSE. Si falla retorna nil.
+func (c *Client) startSSE(stop <-chan struct{}) <-chan struct{} {
+	req, err := http.NewRequest(http.MethodGet, c.baseURL+"/config/stream", nil)
+	if err != nil {
+		return nil
+	}
+	req.Header.Set("Accept", "text/event-stream")
+	resp, err := c.httpClient.Do(req)
+	if err != nil {
+		return nil
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return nil
+	}
+	go func() {
+		defer resp.Body.Close()
+		decoder := json.NewDecoder(resp.Body)
+		for {
+			select {
+			case <-stop:
+				return
+			default:
+			}
+			var snapshot flag.ConfigSnapshot
+			if err := decoder.Decode(&snapshot); err != nil {
+				// Si falla la decodificación, salimos del SSE
+				return
+			}
+			c.setFlags(snapshot.Flags)
+		}
+	}()
+	return stop
+}
+
 // setFlags reemplaza el cache local de flags de forma segura
 func (c *Client) setFlags(flags []flag.Flag) {
 	c.mu.Lock()
@@ -121,6 +184,12 @@ func (c *Client) GetFlag(key string) (flag.Flag, error) {
 // Evaluate evalua un flag para un usuario usando el snapshot local (sin red).
 // Si el flag no está en cache, devuelve error (no hace llamada de red).
 func (c *Client) Evaluate(userID, flagKey string) (flag.EvaluationResult, error) {
+	return c.EvaluateWithContext(userID, flagKey, nil)
+}
+
+// EvaluateWithContext evalua un flag con atributos de contexto (sin red).
+// Permite segmentación avanzada basada en atributos de usuario.
+func (c *Client) EvaluateWithContext(userID, flagKey string, ctx map[string]interface{}) (flag.EvaluationResult, error) {
 	tf, err := c.GetFlag(flagKey)
 	if err != nil {
 		return flag.EvaluationResult{}, err
@@ -128,6 +197,7 @@ func (c *Client) Evaluate(userID, flagKey string) (flag.EvaluationResult, error)
 	return rules.Evaluate(tf, flag.EvaluationRequest{
 		UserID:  userID,
 		FlagKey: flagKey,
+		Context: ctx,
 	}), nil
 }
 

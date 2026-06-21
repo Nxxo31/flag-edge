@@ -54,6 +54,7 @@ func main() {
 	fmt.Println("  PUT    /flags/{key}     - update flag")
 	fmt.Println("  DELETE /flags/{key}    - delete flag")
 	fmt.Println("  GET    /config          - get config snapshot for SDKs")
+	fmt.Println("  GET    /config/stream   - SSE streaming config (real-time updates)")
 	fmt.Println("  POST   /evaluate        - evaluate flag for user")
 
 	if err := httpServer.ListenAndServe(); err != nil && err != http.ErrServerClosed {

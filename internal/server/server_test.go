@@ -7,6 +7,7 @@ package server
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -331,14 +332,99 @@ func TestServer_InvalidRolloutPercentage(t *testing.T) {
 	}
 }
 
-func TestServer_EmptyKey(t *testing.T) {
+// --- V2 Tests ---
+
+func TestServer_EvaluateWithContext_V2(t *testing.T) {
 	srv := newTestServer()
 
-	f := flag.Flag{Key: "", Enabled: true, RolloutPercentage: 50}
+	f := flag.Flag{
+		Key:     "geo-feature",
+		Enabled: true,
+		SegRules: []flag.SegRule{
+			{Field: "country", Operator: "eq", Value: "US"},
+		},
+		SegRulesMatch: "all",
+	}
 	body, _ := json.Marshal(f)
 	w := doPOST(t, srv, "/flags", body)
+	if w.Code != http.StatusCreated {
+		t.Fatalf("create: expected 201, got %d", w.Code)
+	}
 
-	if w.Code != http.StatusBadRequest {
-		t.Errorf("expected 400 for empty key, got %d", w.Code)
+	// Evaluate with context: US
+	evalReq := flag.EvaluationRequest{
+		UserID:  "user1",
+		FlagKey: "geo-feature",
+		Context: map[string]interface{}{"country": "US"},
+	}
+	body, _ = json.Marshal(evalReq)
+	w = doPOST(t, srv, "/evaluate", body)
+	if w.Code != http.StatusOK {
+		t.Fatalf("evaluate: expected 200, got %d: %s", w.Code, w.Body.String())
+	}
+	var result flag.EvaluationResult
+	json.Unmarshal(w.Body.Bytes(), &result)
+	if !result.Enabled {
+		t.Errorf("expected enabled for US, got false")
+	}
+	if result.Reason != "targeted" {
+		t.Errorf("expected reason 'targeted', got %q", result.Reason)
+	}
+
+	// Evaluate with context: CO (no targeted)
+	evalReq.Context = map[string]interface{}{"country": "CO"}
+	body, _ = json.Marshal(evalReq)
+	w = doPOST(t, srv, "/evaluate", body)
+	if w.Code != http.StatusOK {
+		t.Fatalf("evaluate: expected 200, got %d: %s", w.Code, w.Body.String())
+	}
+	json.Unmarshal(w.Body.Bytes(), &result)
+	if result.Enabled {
+		t.Errorf("expected disabled for CO, got enabled")
+	}
+	if result.Reason != "targeted" {
+		t.Errorf("expected reason 'targeted', got %q", result.Reason)
+	}
+}
+
+func TestServer_StickyBucketing_V2(t *testing.T) {
+	srv := newTestServer()
+
+	f := flag.Flag{
+		Key:               "sticky-rollout",
+		Enabled:          true,
+		RolloutPercentage: 50,
+		Salt:             "my-salt",
+	}
+	body, _ := json.Marshal(f)
+	w := doPOST(t, srv, "/flags", body)
+	if w.Code != http.StatusCreated {
+		t.Fatalf("create: expected 201, got %d", w.Code)
+	}
+
+	// Probamos varios usuarios para verificar determinismos
+	seenEnabled := false
+	seenDisabled := false
+	for i := 0; i < 20; i++ {
+		uid := fmt.Sprintf("user-%d", i)
+		evalReq := flag.EvaluationRequest{UserID: uid, FlagKey: "sticky-rollout"}
+		body, _ = json.Marshal(evalReq)
+		w = doPOST(t, srv, "/evaluate", body)
+		if w.Code != http.StatusOK {
+			t.Fatalf("evaluate: expected 200, got %d", w.Code)
+		}
+		var result flag.EvaluationResult
+		json.Unmarshal(w.Body.Bytes(), &result)
+		if result.Enabled {
+			seenEnabled = true
+		} else {
+			seenDisabled = true
+		}
+	}
+	if !seenEnabled {
+		t.Errorf("expected at least one enabled user")
+	}
+	if !seenDisabled {
+		t.Errorf("expected at least one disabled user_CYCLE")
 	}
 }

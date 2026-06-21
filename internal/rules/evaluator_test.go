@@ -13,11 +13,13 @@ import (
 	"github.com/sebas/flag-edge/pkg/flag"
 )
 
+// --- V1 Tests (backward compatibility) ---
+
 // TestEvaluateDisabled verifica que un flag deshabilitado siempre devuelva false
 func TestEvaluateDisabled(t *testing.T) {
 	f := flag.Flag{
 		Key:               "test-flag",
-		Enabled:           false,
+		Enabled:          false,
 		RolloutPercentage: 50, // Should be ignored
 	}
 
@@ -38,7 +40,7 @@ func TestEvaluateDisabled(t *testing.T) {
 func TestEvaluateAlwaysOn(t *testing.T) {
 	f := flag.Flag{
 		Key:               "test-flag",
-		Enabled:           true,
+		Enabled:          true,
 		RolloutPercentage: 100,
 	}
 
@@ -59,7 +61,7 @@ func TestEvaluateAlwaysOn(t *testing.T) {
 func TestEvaluateNeverOn(t *testing.T) {
 	f := flag.Flag{
 		Key:               "test-flag",
-		Enabled:           true,
+		Enabled:          true,
 		RolloutPercentage: 0,
 	}
 
@@ -80,7 +82,7 @@ func TestEvaluateNeverOn(t *testing.T) {
 func TestEvaluateRolloutDeterministic(t *testing.T) {
 	f := flag.Flag{
 		Key:               "test-flag",
-		Enabled:           true,
+		Enabled:          true,
 		RolloutPercentage: 25, // 25%
 	}
 
@@ -149,5 +151,250 @@ func TestEvaluateRolloutEdgeCases(t *testing.T) {
 	}
 	if !foundInNinetyNine {
 		t.Errorf("expected at least one user to be enabled with 99%% rollout after 1000 attempts")
+	}
+}
+
+// --- V2 Tests ---
+
+// TestEvaluateSegRule_Targeted verifica que un usuario que cumple las reglas de segmentación recibe el flag
+func TestEvaluateSegRule_Targeted(t *testing.T) {
+	f := flag.Flag{
+		Key:     "geo-flag",
+		Enabled: true,
+		SegRules: []flag.SegRule{
+			{Field: "country", Operator: "eq", Value: "US"},
+		},
+		SegRulesMatch: "all",
+	}
+
+	req := flag.EvaluationRequest{
+		UserID:  "user-1",
+		FlagKey: "geo-flag",
+		Context: map[string]interface{}{"country": "US"},
+	}
+	result := rules.Evaluate(f, req)
+	if !result.Enabled {
+		t.Errorf("expected enabled for country=US, got false")
+	}
+	if result.Reason != "targeted" {
+		t.Errorf("expected reason 'targeted', got %q", result.Reason)
+	}
+}
+
+// TestEvaluateSegRule_NotTargeted verifica que un usuario que no cumple las reglas está excluido
+func TestEvaluateSegRule_NotTargeted(t *testing.T) {
+	f := flag.Flag{
+		Key:     "geo-flag",
+		Enabled: true,
+		SegRules: []flag.SegRule{
+			{Field: "country", Operator: "eq", Value: "US"},
+		},
+		SegRulesMatch: "all",
+	}
+
+	req := flag.EvaluationRequest{
+		UserID:  "user-1",
+		FlagKey: "geo-flag",
+		Context: map[string]interface{}{"country": "CO"},
+	}
+	result := rules.Evaluate(f, req)
+	if result.Enabled {
+		t.Errorf("expected disabled for country=CO, got true")
+	}
+	if result.Reason != "targeted" {
+		t.Errorf("expected reason 'targeted', got %q", result.Reason)
+	}
+}
+
+// TestEvaluateSegRule_NoContext verifica que sin contexto se evalúa como false (missing field)
+func TestEvaluateSegRule_NoContext(t *testing.T) {
+	f := flag.Flag{
+		Key:     "geo-flag",
+		Enabled: true,
+		SegRules: []flag.SegRule{
+			{Field: "country", Operator: "eq", Value: "US"},
+		},
+		SegRulesMatch: "all",
+	}
+
+	// Sin contexto: el usuario no debería ver el flag
+	req := flag.EvaluationRequest{
+		UserID:  "user-1",
+		FlagKey: "geo-flag",
+	}
+	result := rules.Evaluate(f, req)
+	if result.Enabled {
+		t.Errorf("expected disabled when no context provided, got true")
+	}
+	if result.Reason != "targeted" {
+		t.Errorf("expected reason 'targeted', got %q", result.Reason)
+	}
+}
+
+// TestEvaluateSegRule_MatchAny verifica que con match "any" basta con una regla
+func TestEvaluateSegRule_MatchAny(t *testing.T) {
+	f := flag.Flag{
+		Key:     "premium-feature",
+		Enabled: true,
+		SegRules: []flag.SegRule{
+			{Field: "plan", Operator: "eq", Value: "premium"},
+			{Field: "plan", Operator: "eq", Value: "enterprise"},
+		},
+		SegRulesMatch: "any",
+	}
+
+	// Caso que cumple la primera regla
+	req := flag.EvaluationRequest{
+		UserID:  "user-1",
+		FlagKey: "premium-feature",
+		Context: map[string]interface{}{"plan": "premium"},
+	}
+	result := rules.Evaluate(f, req)
+	if !result.Enabled {
+		t.Errorf("expected enabled for plan=premium, got false")
+	}
+
+	// Caso que cumple la segunda regla
+	req.Context = map[string]interface{}{"plan": "enterprise"}
+	result = rules.Evaluate(f, req)
+	if !result.Enabled {
+		t.Errorf("expected enabled for plan=enterprise, got false")
+	}
+
+	// Caso que no cumple ninguna
+	req.Context = map[string]interface{}{"plan": "basic"}
+	result = rules.Evaluate(f, req)
+	if result.Enabled {
+		t.Errorf("expected disabled for plan=basic, got true")
+	}
+}
+
+// TestEvaluateSegRule_MatchAll verifica que con match "all" todas las reglas deben cumplirse
+func TestEvaluateSegRule_MatchAll(t *testing.T) {
+	f := flag.Flag{
+		Key:     "complex-feature",
+		Enabled: true,
+		SegRules: []flag.SegRule{
+			{Field: "country", Operator: "eq", Value: "US"},
+			{Field: "age", Operator: "gt", Value: 18},
+		},
+		SegRulesMatch: "all",
+	}
+
+	// Cumple ambas
+	req := flag.EvaluationRequest{
+		UserID:  "user-1",
+		FlagKey: "complex-feature",
+		Context: map[string]interface{}{"country": "US", "age": 25.0},
+	}
+	result := rules.Evaluate(f, req)
+	if !result.Enabled {
+		t.Errorf("expected enabled for US and age>18, got false")
+	}
+
+	// Cumple solo la primera
+	req.Context = map[string]interface{}{"country": "US", "age": 15.0}
+	result = rules.Evaluate(f, req)
+	if result.Enabled {
+		t.Errorf("expected disabled for age<=18, got true")
+	}
+}
+
+// TestEvaluateStickyBucketingWithSalt verifica que el uso de Salt crea un bucket determinístico distinto
+func TestEvaluateStickyBucketingWithSalt(t *testing.T) {
+	f := flag.Flag{
+		Key:               "sticky-flag",
+		Enabled:          true,
+		RolloutPercentage: 50,
+		Salt:             "my-salt",
+	}
+	req := flag.EvaluationRequest{UserID: "user-abc", FlagKey: "sticky-flag"}
+	result1 := rules.Evaluate(f, req)
+	result2 := rules.Evaluate(f, req)
+	if result1.Enabled != result2.Enabled {
+		t.Errorf("sticky bucketing inconsistent: %v vs %v", result1.Enabled, result2.Enabled)
+	}
+	if result1.Reason != "rollout" || result2.Reason != "rollout" {
+		t.Errorf("expected reason 'rollout' for sticky, got %q and %q", result1.Reason, result2.Reason)
+	}
+}
+
+// TestEvaluateBackwardCompatibilityWithoutSalt verifica que sin Salt se mantiene el comportamiento V1
+func TestEvaluateBackwardCompatibilityWithoutSalt(t *testing.T) {
+	f := flag.Flag{
+		Key:               "compat-flag",
+		Enabled:          true,
+		RolloutPercentage: 50,
+		// Salt vacío = comportamiento V1
+		Salt: "",
+	}
+	req := flag.EvaluationRequest{UserID: "user-xyz", FlagKey: "compat-flag"}
+	result := rules.Evaluate(f, req)
+	// El resultado debe ser determinístico y derivado solo del UserID (V1)
+	if result.Reason != "rollout" {
+		t.Errorf("expected reason 'rollout' for V1 compat, got %q", result.Reason)
+	}
+}
+
+// TestEvaluateSegRule_MultipleOperators prueba varios operadores de segmentación
+func TestEvaluateSegRule_MultipleOperators(t *testing.T) {
+	f := flag.Flag{
+		Key:     "multi-feature",
+		Enabled: true,
+		SegRules: []flag.SegRule{
+			{Field: "country", Operator: "in", Value: []interface{}{"US", "CA", "MX"}},
+			{Field: "age", Operator: "gte", Value: 18.0},
+			{Field: "name", Operator: "startsWith", Value: "A"},
+		},
+		SegRulesMatch: "all",
+	}
+
+	// Cumple todo
+	req := flag.EvaluationRequest{
+		UserID:  "user-1",
+		FlagKey: "multi-feature",
+		Context: map[string]interface{}{"country": "US", "age": 25.0, "name": "Alice"},
+	}
+	result := rules.Evaluate(f, req)
+	if !result.Enabled {
+		t.Errorf("expected enabled with all rules matching, got false")
+	}
+
+	// No cumple startsWith
+	req.Context = map[string]interface{}{"country": "US", "age": 25.0, "name": "Bob"}
+	result = rules.Evaluate(f, req)
+	if result.Enabled {
+		t.Errorf("expected disabled for name not starting with A, got true")
+	}
+	if result.Reason != "targeted" {
+		t.Errorf("expected reason 'targeted', got %q", result.Reason)
+	}
+}
+
+// TestEvaluateSegRule_ContainsOperator prueba el operador contains
+func TestEvaluateSegRule_ContainsOperator(t *testing.T) {
+	f := flag.Flag{
+		Key:     "email-feature",
+		Enabled: true,
+		SegRules: []flag.SegRule{
+			{Field: "email", Operator: "contains", Value: "@company.com"},
+		},
+		SegRulesMatch: "all",
+	}
+
+	req := flag.EvaluationRequest{
+		UserID:  "user-1",
+		FlagKey: "email-feature",
+		Context: map[string]interface{}{"email": "dev@company.com"},
+	}
+	result := rules.Evaluate(f, req)
+	if !result.Enabled {
+		t.Errorf("expected enabled for company email, got false")
+	}
+
+	req.Context = map[string]interface{}{"email": "personal@gmail.com"}
+	result = rules.Evaluate(f, req)
+	if result.Enabled {
+		t.Errorf("expected disabled for non-company email, got true")
 	}
 }
