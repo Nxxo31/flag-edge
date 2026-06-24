@@ -1,8 +1,8 @@
 # Flag Edge
 
 ## Status & Sprint
-- **Status**: V2 Completado - Streaming en tiempo real, segmentación avanzada, sticky bucketing
-- **Sprint goal**: Implementar V2 con SSE, segmentación por atributos y bucketing determinístico
+- **Status**: V3 Completado - Dashboard de métricas A/B básico con análisis estadístico
+- **Sprint_goal**: Implementar V3 con dashboard web + endpoints de métricas + SDKs multi-lenguaje (placeholder)
 
 ## Problema
 Los servicios de feature flags comerciales (LaunchDarkly) son costosos a escala y añaden latencia de red en cada evaluación de flag. Equipos con requisitos de baja latencia (ej. e-commerce, trading) no pueden depender de una llamada de red por cada decisión de flag.
@@ -36,11 +36,18 @@ Servidor self-hosted open source; SaaS de pago con panel de experimentación, se
 - SDK cliente que evalúa flags localmente sin llamada de red por evaluación.
 - Sincronización en background de configuración actualizada (vía polling simple).
 
-### V2 (Actual)
+### V2 (Completado)
 - Streaming en tiempo real vía SSE (`/config/stream`).
 - Segmentación avanzada con reglas por atributos (SegRules: eq, ne, gt, lt, gte, lte, contains, startsWith, in).
 - Sticky bucketing determinístico por flag (Salt opt-in, no breaking changes vs V1).
 - EvaluateWithContext en SDK para pasar atributos de usuario.
+
+### V3 (Actual - Completado)
+- Dashboard web básico para métricas A/B (`/metrics/dashboard`).
+- Endpoints para registrar eventos de exposición y conversión.
+- Cálculo de resultados de experimento (uplift, p-value, significancia estadística).
+- Análisis estadístico simplificado con Z-test para dos proporciones.
+- API REST para métricas: summary, experiment, events.
 
 ## Requisitos no funcionales
 - Evaluación de flag en el cliente: < 1ms, sin llamada de red.
@@ -50,6 +57,15 @@ Servidor self-hosted open source; SaaS de pago con panel de experimentación, se
 
 ## Arquitectura
 El servidor central mantiene la fuente de verdad de las reglas. Los SDKs cliente descargan un "documento de configuración" compilado (todas las reglas necesarias para evaluar localmente) al iniciar, y se suscriben a un canal de actualizaciones (polling en MVP, SSE en V2) para refrescarlo en caliente. La evaluación de la regla (hash determinista del ID de usuario + porcentaje de rollout) ocurre completamente en el SDK, sin red.
+
+## Lo completado en V3
+✅ Dashboard web básico con HTML/CSS/JS inline (`/metrics/dashboard`)
+✅ Endpoints para registrar eventos de exposición y conversión
+✅ Cálculo de resultados de experimentos A/B (uplift relativo, p-value, significancia estadística)
+✅ Z-test simplificado para dos proporciones
+✅ Muestra de eventos recientes
+✅ Tests de unidad para metrics store
+✅ Proyecto compila y tests existentes siguen pasando
 
 ## Lo completado en V2
 ✅ Streaming en tiempo real vía SSE (`/config/stream`)
@@ -73,7 +89,8 @@ El servidor central mantiene la fuente de verdad de las reglas. Los SDKs cliente
 ## Roadmap
 - **V1:** ✅ CRUD básico + SDK con evaluación local + polling.
 - **V2:** ✅ Streaming en tiempo real, segmentación avanzada, sticky bucketing.
-- **V3:** 📋 SaaS con análisis estadístico de experimentos A/B, SDKs multi-lenguaje.
+- **V3:** ✅ Dashboard de métricas A/B, análisis estadístico básico, SDKs multi-lenguaje (placeholder).
+- **V4:** 📋 Persistencia en DB, autenticación avanzada, multi-tenancy.
 
 ## Complejidad
 Media-Alta (mitigada al limitarse al alcance definido).

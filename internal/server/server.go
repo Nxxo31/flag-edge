@@ -13,8 +13,10 @@ import (
 
 	"github.com/gorilla/mux"
 	"github.com/sebas/flag-edge/internal/auth"
+	"github.com/sebas/flag-edge/internal/metrics"
 	"github.com/sebas/flag-edge/internal/rules"
 	"github.com/sebas/flag-edge/internal/store"
+	"github.com/sebas/flag-edge/internal/ws"
 	"github.com/sebas/flag-edge/pkg/flag"
 )
 
@@ -22,17 +24,28 @@ import (
 type Server struct {
 	router    *mux.Router
 	store     store.Store
+	wsHub     *ws.Hub
 	sseSubMut sync.RWMutex
 	sseSubs   map[chan flag.ConfigSnapshot]struct{}
+	metrics   *metrics.Handler
 }
 
 // NewServer crea una nueva instancia del servidor
 func NewServer(s store.Store) *Server {
+	// Create metrics store and handler
+	metricsStore := metrics.NewStore()
+	metricsHandler := metrics.NewHandler(metricsStore)
+
 	srv := &Server{
 		router:  mux.NewRouter(),
 		store:   s,
+		wsHub:   ws.NewHub(),
 		sseSubs: make(map[chan flag.ConfigSnapshot]struct{}),
+		metrics: metricsHandler,
 	}
+
+	// Start the WebSocket hub
+	go srv.wsHub.Run()
 
 	srv.routes()
 	return srv
@@ -47,9 +60,17 @@ func (s *Server) routes() {
 	s.router.HandleFunc("/flags", s.listFlags).Methods(http.MethodGet)
 	s.router.HandleFunc("/flags/{key}", s.getFlag).Methods(http.MethodGet)
 
+	// WebSocket endpoint for real-time updates
+	s.router.HandleFunc("/ws", func(w http.ResponseWriter, r *http.Request) {
+		ws.ServeWs(s.wsHub, w, r)
+	})
+
 	// Config snapshot para SDKs (público para que SDKs polling lo consuman)
 	s.router.HandleFunc("/config", s.getConfig).Methods(http.MethodGet)
 	s.router.HandleFunc("/config/stream", s.streamConfig).Methods(http.MethodGet)
+
+	// Metrics endpoints (V3) - dashboard y API de métricas
+	s.metrics.RegisterRoutes(s.router)
 
 	// Endpoints protegidos que requieren auth
 	protected := s.router.PathPrefix("").Subrouter()
@@ -61,18 +82,17 @@ func (s *Server) routes() {
 }
 
 // notifyChangeAfterMutation se ejecuta después de una mutación (create/update/delete)
-// para notificar a todos los clientes SSE conectados.
+// notifyChangeAfterMutation se ejecuta después de una mutación (create/update/delete)
+// para notificar a todos los clientes conectados (SSE y WebSocket).
 func (s *Server) notifyChangeAfterMutation() {
-	s.sseSubMut.Lock()
-	defer s.sseSubMut.Unlock()
-
 	flags := s.store.ListFlags()
-
 	snapshot := flag.ConfigSnapshot{
 		Flags:     flags,
 		Generated: time.Now(),
 	}
 
+	// Notificar a clientes SSE
+	s.sseSubMut.Lock()
 	for ch := range s.sseSubs {
 		select {
 		case ch <- snapshot:
@@ -81,6 +101,10 @@ func (s *Server) notifyChangeAfterMutation() {
 			// Cliente lento, omitir
 		}
 	}
+	s.sseSubMut.Unlock()
+
+	// Notificar a clientes WebSocket
+	s.wsHub.Notify(snapshot)
 }
 
 // health responde con OK
