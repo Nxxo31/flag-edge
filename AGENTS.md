@@ -1,0 +1,34 @@
+# flag-edge — Contexto del agente
+
+## Proyecto
+Feature flag server con métricas A/B en tiempo real. V3 activa.
+GitHub: https://github.com/Nxxo31/flag-edge
+
+## Stack
+- Go 1.22
+- HTTP: gorilla/mux
+- WebSocket: gorilla/websocket (SSE streaming)
+- UUID: google/uuid
+- Build: `go build -o flag-edge .`
+- Test: `go test ./...`
+- Puerto: 8080
+
+## Endpoints principales
+- GET /flags, POST /flags, PUT /flags/{key}, DELETE /flags/{key}
+- GET /config (snapshot SDK), GET /config/stream (SSE real-time)
+- POST /evaluate (evaluar flag por usuario)
+- GET /metrics/dashboard, POST /metrics/events
+
+## Estado actual
+- ✅ V3 activa — métricas/stats, SDK client, server
+- Binario compilado: ./flag-edge (no commitear)
+
+## Reglas críticas
+- No commitear binarios (flag-edge, flag-edge-bin)
+- `go vet ./...` antes de cada commit
+- Cambios en API → actualizar docs/API.md
+
+## Loop de trabajo
+1. `cat PROJECT.md` → verificar estado
+2. Implementar → `go build && go test ./...`
+3. Commit atómico en español → push
