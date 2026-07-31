@@ -1,105 +1,159 @@
-# Flag Edge
+# PROJECT.md — Flag Edge
 
-## Status & Sprint
-- **Status**: V3 Completado - Dashboard de métricas A/B básico con análisis estadístico
-- **Sprint_goal**: Implementar V3 con dashboard web + endpoints de métricas + SDKs multi-lenguaje (placeholder)
+> **Estado:** Activo | **Versión:** 3.0.0 | **Última actualización:** 2026-07-31
 
-## Problema
-Los servicios de feature flags comerciales (LaunchDarkly) son costosos a escala y añaden latencia de red en cada evaluación de flag. Equipos con requisitos de baja latencia (ej. e-commerce, trading) no pueden depender de una llamada de red por cada decisión de flag.
+---
 
-## Mercado
-Equipos de producto/ingeniería con necesidad de feature flags y experimentación A/B, especialmente con sensibilidad a latencia o costo.
+## 🎯 Objetivo Principal
 
-## Valor profesional
-Demuestra diseño de sistemas distribuidos de baja latencia, estrategias de propagación de configuración (push vs. pull), y SDKs cliente eficientes.
+Servicio de feature flags self-hosted con evaluación local en el SDK (sub-milisegundo, sin red por evaluación), streaming de configuración en tiempo real vía SSE, multi-tenancy con JWT auth y dashboard de métricas A/B — alternativo a LaunchDarkly sin latencia de red ni costo a escala.
 
-## Diferenciación
-La evaluación del flag ocurre localmente en el SDK (sub-milisegundo, sin red) gracias a un modelo de configuración pre-compilada que se sincroniza en background — en vez del modelo típico de "preguntar al servidor en cada evaluación".
+## 🎯 Objetivos Secundarios
 
-## Modelo de negocio
-Servidor self-hosted open source; SaaS de pago con panel de experimentación, segmentación avanzada y análisis estadístico de A/B tests. **Sin tecnologías de pago en el stack**.
+1. Evaluación de flags en el SDK cliente sin llamada de red por decisión (< 1ms)
+2. Streaming de cambios de configuración en tiempo real vía SSE (`/config/stream`)
+3. Segmentación avanzada con sticky bucketing determinista por flag
+4. Dashboard de métricas A/B con Z-test estadístico y cálculo de significancia
+5. Multi-tenancy con autenticación JWT y audit log por inquilino
 
-## Stack
-- **Lenguaje:** Go (concurrencia suficiente con menor costo de desarrollo que Rust; el cuello de botella real es distribución de configuración, no cómputo intensivo).
-- **Framework:** Servidor HTTP/SSE para streaming de actualizaciones de configuración a los SDKs.
-- **Base de datos:** Memory store en MVP (SQLite/Postgres/Redis en V2-V3).
-- **Cloud:** Agnóstico, contenedor único desplegable en cualquier proveedor.
-- **APIs:** API de administración (CRUD de flags) + API de streaming de configuración para SDKs.
-- **Observabilidad:** Métricas de evaluación de flags para análisis posterior.
-- **Testing:** Tests de consistencia de reglas de segmentación ("sticky bucketing").
-- **Seguridad:** Autenticación por SDK key con scopes (lectura de configuración vs. administración).
+---
 
-## Requisitos funcionales
+## 📐 Arquitectura
 
-### V1
-- CRUD de feature flags con reglas de segmentación (on/off + rollout por porcentaje).
-- SDK cliente que evalúa flags localmente sin llamada de red por evaluación.
-- Sincronización en background de configuración actualizada (vía polling simple).
+### Stack Tecnológico
 
-### V2 (Completado)
-- Streaming en tiempo real vía SSE (`/config/stream`).
-- Segmentación avanzada con reglas por atributos (SegRules: eq, ne, gt, lt, gte, lte, contains, startsWith, in).
-- Sticky bucketing determinístico por flag (Salt opt-in, no breaking changes vs V1).
-- EvaluateWithContext en SDK para pasar atributos de usuario.
+| Capa | Tecnología | Versión | Propósito |
+|------|-----------|---------|-----------|
+| Lenguaje | Go | 1.22 | Concurrencia nativa; el cuello de botella real es distribución de config, no cómputo |
+| Base de datos | SQLite | mattn/go-sqlite3 | Persistencia embebida, single-file, sin servidor externo |
+| Auth | golang-jwt/v5 | 5.x | JWT multi-tenant con scopes por rol |
+| Streaming | SSE (net/http stdlib) | 1.22 | Updates en tiempo real; fallback automático a polling |
+| Testing | testing stdlib + integration | 1.22 | Tests de unidad por paquete + tests de integración server+SDK |
+| Auditoría | internal/audit | — | Audit log por mutación de flags |
 
-### V3 (Actual - Completado)
-- Dashboard web básico para métricas A/B (`/metrics/dashboard`).
-- Endpoints para registrar eventos de exposición y conversión.
-- Cálculo de resultados de experimento (uplift, p-value, significancia estadística).
-- Análisis estadístico simplificado con Z-test para dos proporciones.
-- API REST para métricas: summary, experiment, events.
+### Diagrama de Arquitectura
 
-## Requisitos no funcionales
-- Evaluación de flag en el cliente: < 1ms, sin llamada de red.
-- Prop v1: propagación de cambios en < 5s vía polling.
-- Prop v2: propagación de cambios en tiempo real vía SSE.
-- Disponibilidad del servicio de administración no debe afectar la evaluación de flags ya sincronizados (los SDKs siguen funcionando con la última configuración conocida si el servidor está caído).
+```
+┌─────────────────────────────────────────────────────┐
+│              Capa CLIENTE — SDK (Go)                 │
+│  [client.go] → evaluación local sin red              │
+│    polling (V1) + SSE fallback (V2) + EvaluateWithCtx│
+├─────────────────────────────────────────────────────┤
+│                  Capa LÓGICA                         │
+│  [server] → [rules/evaluator] → [auth/jwt] → [audit] │
+│  [metrics/handler] → dashboard A/B (Z-test)           │
+│  [store/memory|sqlite] — fuente de verdad              │
+├─────────────────────────────────────────────────────┤
+│                  Capa DATOS                          │
+│   [SQLite] (migraciones SQL) — flags, eventos, tenancies│
+└─────────────────────────────────────────────────────┘
+```
 
-## Arquitectura
-El servidor central mantiene la fuente de verdad de las reglas. Los SDKs cliente descargan un "documento de configuración" compilado (todas las reglas necesarias para evaluar localmente) al iniciar, y se suscriben a un canal de actualizaciones (polling en MVP, SSE en V2) para refrescarlo en caliente. La evaluación de la regla (hash determinista del ID de usuario + porcentaje de rollout) ocurre completamente en el SDK, sin red.
+### Flujo de Datos
 
-## Lo completado en V3
-✅ Dashboard web básico con HTML/CSS/JS inline (`/metrics/dashboard`)
-✅ Endpoints para registrar eventos de exposición y conversión
-✅ Cálculo de resultados de experimentos A/B (uplift relativo, p-value, significancia estadística)
-✅ Z-test simplificado para dos proporciones
-✅ Muestra de eventos recientes
-✅ Tests de unidad para metrics store
-✅ Proyecto compila y tests existentes siguen pasando
+```
+[Admin API] → [Auth JWT] → [Store (SQLite)] → [rules/evaluator compila config snapshot]
+  → [/config stream via SSE] → [SDK local cache] → [EvaluateWithContext (sub-ms, sin red)]
+[Eventos de exposición/conversión] → [/metrics/events] → [metrics/store] → [dashboard Z-test]
+```
 
-## Lo completado en V2
-✅ Streaming en tiempo real vía SSE (`/config/stream`)
-✅ Segmentación avanzada con SegRules (9 operadores)
-✅ Sticky bucketing determinístico por flag (Salt)
-✅ `EvaluateWithContext` en SDK
-✅ Reglas de segmentación evaluadas en SDK (sin red)
-✅ Fallback automático a polling si SSE no está disponible
-✅ Tests de segmentación y compatibilidad V1
-✅ Documentación actualizada para V2
+---
 
-## Lo completado en V1
-✅ Servidor HTTP funcional con endpoints CRUD completos (GET, POST, PUT, DELETE)
-✅ Autenticación por API key simple (X-API-Key header)
-✅ SDK Go con polling y evaluación local sin red
-✅ Endpoint /config para snapshots de configuración compilados
-✅ Tests de unidad para reglas y almacenamiento
-✅ Tests de integración server + SDK
-✅ Documentación actualizada con quickstart y ejemplos
+## 📊 Matriz de Trazabilidad
 
-## Roadmap
-- **V1:** ✅ CRUD básico + SDK con evaluación local + polling.
-- **V2:** ✅ Streaming en tiempo real, segmentación avanzada, sticky bucketing.
-- **V3:** ✅ Dashboard de métricas A/B, análisis estadístico básico, SDKs multi-lenguaje (placeholder).
-- **V4:** 📋 Persistencia en DB, autenticación avanzada, multi-tenancy.
+| Req ID | Descripción | Componente | Estado | Verificación |
+|--------|-------------|------------|--------|--------------|
+| R-01 | CRUD de feature flags con rollout por porcentaje | internal/server, internal/store | ✅ | server_test.go, sqlite_test.go |
+| R-02 | SDK evalúa flags localmente sin red | internal/sdk/client.go | ✅ | sdk_integration_test.go |
+| R-03 | Polling de config en background | internal/sdk/client.go | ✅ | Test de polling |
+| R-04 | Streaming SSE en tiempo real (`/config/stream`) | internal/server | ✅ | server_test.go |
+| R-05 | Segmentación avanzada (9 operadores: eq, ne, gt, lt, gte, lte, contains, startsWith, in) | internal/rules/segrules.go | ✅ | evaluator_test.go |
+| R-06 | Sticky bucketing determinista por flag (Salt) | internal/rules/evaluator.go | ✅ | Test de compatibilidad V1↔V2 |
+| R-07 | EvaluateWithContext en SDK | internal/sdk/client.go | ✅ | sdk_integration_test.go |
+| R-08 | Fallback automático SSE→polling | internal/sdk | ✅ | Test de fallback |
+| R-09 | Dashboard A/B con HTML/CSS/JS inline | internal/metrics/handler.go | ✅ | handler_test.go |
+| R-10 | Eventos de exposición y conversión | internal/metrics/store.go | ✅ | store_test.go |
+| R-11 | Cálculo de uplift, p-value, significancia | internal/metrics | ✅ | Z-test tests |
+| R-12 | Autenticación JWT multi-tenant | internal/auth/jwt.go | ✅ | jwt_test.go |
+| R-13 | Audit log por mutación | internal/audit/audit.go | ✅ | audit_test.go |
+| R-14 | WebSocket streaming (V5) | internal/server | ⏳ | Pendiente — Issue #1 |
 
-## Complejidad
-Media-Alta (mitigada al limitarse al alcance definido).
+---
 
-## Tiempo estimado
-2-3 semanas (MVP).
+## 🏗️ Marcos Conceptuales
 
-## Impacto GitHub
-8/10
+### Evaluación local vs. remote evaluation
+El insight arquitectónico: la evaluación del flag no necesita red. El servidor compila un "documento de configuración" con todas las reglas relevantes; el SDK lo descarga y evalúa localmente (hash determinista del ID de usuario + % de rollout). Si el servidor cae, el SDK sigue evaluando con la última config conocida. Esto da sub-milisegundo de latencia y tolerancia a fallos.
 
-## Valor empleabilidad
-8/10
+### Sticky bucketing
+Para que un usuario siempre caiga en el mismo bucket (control/tratamiento) a lo largo de un experimento, el hash debe ser determinista y estable. La sal opcional por flag permite reasignar buckets sin romper V1 (back-compat implícita).
+
+### Z-test para dos proporciones
+El dashboard A/B usa un Z-test simplificado para comparar tasas de conversión control vs. tratamiento y reportar p-value + uplift relativo. Es una aproximación válida para muestras grandes (CLT).
+
+---
+
+## ✅ Justificación de Decisiones Técnicas
+
+| Decisión | Opción elegida | Alternativas evaluadas | Razón |
+|----------|---------------|----------------------|-------|
+| Lenguaje | Go 1.22 | Rust, Java | Concurrencia suficiente con menor costo de desarrollo; el cuello real es distribución de config, no cómputo intensivo |
+| Base de datos | SQLite (mattn/go-sqlite3) | Postgres, Redis, Memory-only | Single-file embebido; V1 usó memory, V3 persiste; Postgres solo cuando se necesite multi-instancia horizontal |
+| Auth | golang-jwt/v5 | API key simple (V1) | Multi-tenant exige scopes y expiración; API key simple era insuficiente para aislamiento de inquilinos |
+| Streaming | SSE (net/http) | WebSocket, long-polling | SSE es unidireccional servidor→cliente, perfecto para push de config; fallback a polling si no disponible; WebSocket es overkill hasta V5 |
+| Dashboard | HTML/CSS/JS inline | React SPA externa | Para MVP de métricas, inline evita build step; cuando se necesite interactividad compleja se extrae a SPA |
+| Stats | Z-test manual | Librería estadística (gonum) | Una sola fórmula (dos proporciones) no justifica una dependencia; gonum se añadirá solo si se modelan más tests |
+
+---
+
+## 📦 Estado de Implementación
+
+### Fases Completadas
+
+| Fase | Descripción | Commit | Verificación |
+|------|-------------|--------|--------------|
+| V1 | CRUD + SDK evaluación local + polling + API key + tests | beaf494 | server_test.go, sdk_integration_test.go verde |
+| V2 | SSE streaming + SegRules (9 ops) + sticky bucketing + EvaluateWithContext | beaf494 | Test compatibilidad V1↔V2 |
+| V3 | Dashboard A/B + eventos + Z-test + API de métricas | beaf494 | handler_test.go, store_test.go |
+| V3.1 | GitHub templates (issue/PR + CI 3-layer gates) | 19a692e | CI workflow |
+
+### Próximos Pasos (Backlog)
+
+| ID | Descripción | Prioridad | Issue |
+|----|-------------|-----------|-------|
+| B-1 | V5 — WebSocket streaming bidireccional | Alta | #1 |
+| B-2 | Autenticación avanzada (RBAC por tenant) | Media | #1 |
+| B-3 | Multi-tenancy completo (isolación de datos) | Media | #1 |
+| B-4 | SDKs multi-lenguaje (Python, JS) | Baja | — |
+| B-5 | Segmentación avanzada con reglas por atributos anidados | Baja | — |
+
+---
+
+## ⚠️ Limitaciones Conocidas
+
+1. Memory store fue el único store hasta V3 — SQLite recién añadido, aún sin migración de datos existentes en producción
+2. Dashboard de métricas es estático (sin charts interactivos) — HTML/CSS/JS inline
+3. No hay SDKs en otros lenguajes aún (solo Go)
+4. SSE no funciona detrás de algunos proxies corporativos — fallback a polling cubre ese caso
+
+---
+
+## 🔐 Seguridad
+
+- Autenticación JWT con expiración y scopes por rol
+- API key con header `X-API-Key` (heredada de V1, retro-compatible)
+- Audit log de cada mutación de flags (quién/cuándo/qué)
+- SDKs funcionan offline si el servidor cae — no exponen config a través de red en evaluación
+
+---
+
+## 📚 Referencias
+
+- [Feature Flags: Evaluación local vs. remota — Martin Fowler](https://martinfowler.com/articles/feature-toggles.html)
+- [LaunchDarkly Streaming Architecture](https://launchdarkly.com/blog/introducing-s streaming/)
+- [SSE spec — HTML Living Standard](https://html.spec.whatwg.org/multipage/server-sent-events.html)
+- [Z-test para dos proporciones — StatTrek](https://www.statisticshowto.com/probability-and-statistics/hypothesis-testing/z-test/)
+
+---
+
+*Generado por SophIA — Sebastian Velasco's autonomous operating system*
