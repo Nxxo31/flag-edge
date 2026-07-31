@@ -19,7 +19,7 @@ import (
 func TestEvaluateDisabled(t *testing.T) {
 	f := flag.Flag{
 		Key:               "test-flag",
-		Enabled:          false,
+		Enabled:           false,
 		RolloutPercentage: 50, // Should be ignored
 	}
 
@@ -40,7 +40,7 @@ func TestEvaluateDisabled(t *testing.T) {
 func TestEvaluateAlwaysOn(t *testing.T) {
 	f := flag.Flag{
 		Key:               "test-flag",
-		Enabled:          true,
+		Enabled:           true,
 		RolloutPercentage: 100,
 	}
 
@@ -61,7 +61,7 @@ func TestEvaluateAlwaysOn(t *testing.T) {
 func TestEvaluateNeverOn(t *testing.T) {
 	f := flag.Flag{
 		Key:               "test-flag",
-		Enabled:          true,
+		Enabled:           true,
 		RolloutPercentage: 0,
 	}
 
@@ -82,7 +82,7 @@ func TestEvaluateNeverOn(t *testing.T) {
 func TestEvaluateRolloutDeterministic(t *testing.T) {
 	f := flag.Flag{
 		Key:               "test-flag",
-		Enabled:          true,
+		Enabled:           true,
 		RolloutPercentage: 25, // 25%
 	}
 
@@ -304,9 +304,9 @@ func TestEvaluateSegRule_MatchAll(t *testing.T) {
 func TestEvaluateStickyBucketingWithSalt(t *testing.T) {
 	f := flag.Flag{
 		Key:               "sticky-flag",
-		Enabled:          true,
+		Enabled:           true,
 		RolloutPercentage: 50,
-		Salt:             "my-salt",
+		Salt:              "my-salt",
 	}
 	req := flag.EvaluationRequest{UserID: "user-abc", FlagKey: "sticky-flag"}
 	result1 := rules.Evaluate(f, req)
@@ -323,7 +323,7 @@ func TestEvaluateStickyBucketingWithSalt(t *testing.T) {
 func TestEvaluateBackwardCompatibilityWithoutSalt(t *testing.T) {
 	f := flag.Flag{
 		Key:               "compat-flag",
-		Enabled:          true,
+		Enabled:           true,
 		RolloutPercentage: 50,
 		// Salt vacío = comportamiento V1
 		Salt: "",

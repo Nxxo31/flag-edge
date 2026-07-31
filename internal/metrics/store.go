@@ -165,9 +165,9 @@ func (s *Store) GetExperimentResult(flagKey string) *flag.ExperimentResult {
 			cr = float64(control.conversions) / float64(control.exposures) * 100
 		}
 		result.Variants = append(result.Variants, flag.ExperimentVariant{
-			Name:            "control",
-			Exposures:       control.exposures,
-			Conversions:     control.conversions,
+			Name:           "control",
+			Exposures:      control.exposures,
+			Conversions:    control.conversions,
 			ConversionRate: cr,
 		})
 		result.TotalExposures += control.exposures
@@ -181,10 +181,10 @@ func (s *Store) GetExperimentResult(flagKey string) *flag.ExperimentResult {
 			tr = float64(treatment.conversions) / float64(treatment.exposures) * 100
 		}
 		result.Variants = append(result.Variants, flag.ExperimentVariant{
-			Name:            "treatment",
-			Exposures:       treatment.exposures,
-			Conversions:     treatment.conversions,
-			ConversionRate:  tr,
+			Name:           "treatment",
+			Exposures:      treatment.exposures,
+			Conversions:    treatment.conversions,
+			ConversionRate: tr,
 		})
 		result.TotalExposures += treatment.exposures
 		result.TotalConversions += treatment.conversions

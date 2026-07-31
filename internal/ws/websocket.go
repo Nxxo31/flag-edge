@@ -34,9 +34,9 @@ type Hub struct {
 // NewHub creates a new hub instance.
 func NewHub() *Hub {
 	return &Hub{
-		broadcast:  make(chan flag.ConfigSnapshot),
-		register:   make(chan *connection),
-		unregister: make(chan *connection),
+		broadcast:   make(chan flag.ConfigSnapshot),
+		register:    make(chan *connection),
+		unregister:  make(chan *connection),
 		connections: make(map[*connection]bool),
 	}
 }

@@ -12,10 +12,10 @@ import (
 
 // Evaluate determina si un flag está habilitado para un usuario específico
 // Algoritmo V2:
-// 1. Si flag.disabled → false
-// 2. Si SegRules presentes: evaluar según reglas. Si match → true (targeted), si no → false.
-// 3. Si SegRules vacíos, continuar con lógica V1 (rollout porcentual).
-//    Para V2 sticky bucketing, si Salt está seteado se usa hash(userID + flagKey + Salt).
+//  1. Si flag.disabled → false
+//  2. Si SegRules presentes: evaluar según reglas. Si match → true (targeted), si no → false.
+//  3. Si SegRules vacíos, continuar con lógica V1 (rollout porcentual).
+//     Para V2 sticky bucketing, si Salt está seteado se usa hash(userID + flagKey + Salt).
 func Evaluate(f flag.Flag, req flag.EvaluationRequest) flag.EvaluationResult {
 	// Caso 1: flag deshabilitado globalmente
 	if !f.Enabled {

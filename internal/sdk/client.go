@@ -29,10 +29,10 @@ type Client struct {
 	httpClient *http.Client
 
 	// WebSocket fields
-	wsConn      *websocket.Conn
-	wsMu        sync.RWMutex
-	wsDoneChan  chan struct{}
-	wsStopChan  chan struct{}
+	wsConn       *websocket.Conn
+	wsMu         sync.RWMutex
+	wsDoneChan   chan struct{}
+	wsStopChan   chan struct{}
 	wsRetryAfter time.Duration
 }
 
@@ -41,12 +41,12 @@ type Client struct {
 // StartWithWS(), StartWithSSE(), or Start() to download the configuration.
 func NewClient(baseURL string) *Client {
 	return &Client{
-		baseURL:    strings.TrimRight(baseURL, "/"),
-		flags:      make(map[string]flag.Flag),
-		interval:   5 * time.Second,
-		httpClient: &http.Client{Timeout: 10 * time.Second},
-		wsDoneChan: make(chan struct{}),
-		wsStopChan: make(chan struct{}),
+		baseURL:      strings.TrimRight(baseURL, "/"),
+		flags:        make(map[string]flag.Flag),
+		interval:     5 * time.Second,
+		httpClient:   &http.Client{Timeout: 10 * time.Second},
+		wsDoneChan:   make(chan struct{}),
+		wsStopChan:   make(chan struct{}),
 		wsRetryAfter: 1 * time.Second,
 	}
 }

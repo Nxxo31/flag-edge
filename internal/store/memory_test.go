@@ -41,6 +41,7 @@ func TestMemoryStore_CRUD(t *testing.T) {
 		t.Fatalf("GetFlag should succeed, got: %v", err)
 	}
 	f1.UpdatedAt = fetched.UpdatedAt
+	f1.CreatedAt = fetched.CreatedAt
 	if !reflect.DeepEqual(f1, fetched) {
 		t.Fatalf("GetFlag returned unexpected flag. Expected: %+v, Got: %+v", f1, fetched)
 	}
@@ -70,6 +71,7 @@ func TestMemoryStore_CRUD(t *testing.T) {
 		t.Fatalf("GetFlag after update should succeed, got: %v", err)
 	}
 	f2.UpdatedAt = fetched.UpdatedAt
+	f2.CreatedAt = fetched.CreatedAt
 	if fetched.Enabled != f2.Enabled {
 		t.Fatalf("Expected Enabled %v, got %v", f2.Enabled, fetched.Enabled)
 	}

@@ -392,9 +392,9 @@ func TestServer_StickyBucketing_V2(t *testing.T) {
 
 	f := flag.Flag{
 		Key:               "sticky-rollout",
-		Enabled:          true,
+		Enabled:           true,
 		RolloutPercentage: 50,
-		Salt:             "my-salt",
+		Salt:              "my-salt",
 	}
 	body, _ := json.Marshal(f)
 	w := doPOST(t, srv, "/flags", body)
