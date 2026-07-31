@@ -1,47 +1,23 @@
----
-name: Bug Report
-about: Report something that is not working correctly
-title: 'bug: '
-labels: bug
-assignees: ''
+## 🐛 Descripción del bug
 
----
+Qué pasó, qué se esperaba.
 
-## Description
-
-A clear and concise description of what the bug is.
-
-## Steps to Reproduce
+## 🔄 Pasos para reproducir
 
 1.
 2.
 3.
 
-## Expected Behavior
+## ❌ Comportamiento actual
 
-A clear and concise description of what you expected to happen.
+Error o resultado incorrecto.
 
-## Actual Behavior
+## ✅ Comportamiento esperado
 
-What actually happens.
+Qué debería pasar.
 
-## Screenshots/Logs
+## 🔧 Entorno
 
-If applicable, add screenshots or logs to help explain your problem.
-
-## Environment
-
-- OS: [e.g. Linux, macOS, Windows]
-- Go version: [e.g. 1.22]
-- Flag Edge version: [e.g. v1.0.0]
-
-## Additional Context
-
-Add any other context about the problem here.
-
-## Classification
-
-- [ ] This works in development but not in production
-- [ ] This prevents the project from building
-- [ ] This is a security issue
-- [ ] Other (please describe)
+- OS: WSL2 (Ubuntu)
+- Runtime: Node 18+ / Go 1.21+ / Python 3.12
+- Branch/commit:

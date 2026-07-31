@@ -1,38 +1,24 @@
----
-name: Feature Request
-about: Suggest a new feature or enhancement
-title: 'feat: '
-labels: enhancement
-assignees: ''
+## 🎯 Objetivo
 
----
+Descripción clara de lo que se quiere lograr.
 
-## Problem Statement
+## 📋 Requisitos
 
-Describe the problem this feature would solve.
+- [ ] Requisito funcional 1
+- [ ] Requisito funcional 2
 
-## Proposed Solution
+## 🏗️ Arquitectura propuesta
 
-Describe the solution you'd like to see implemented.
+Diagrama o descripción técnica de la solución.
 
-## Alternatives Considered
+## ✅ Criterios de aceptación
 
-Describe any alternative solutions you've considered.
+- [ ] Implementación completa y testeada
+- [ ] `typecheck/lint/build` pasan (Layer 1)
+- [ ] Runtime verificado (Layer 2)
+- [ ] Tests adversariales (Layer 3)
+- [ ] Documentación actualizada (PROJECT.md)
 
-## Additional Context
+## 📝 Contexto adicional
 
-Add any other context or screenshots about the feature request here.
-
-## Roadmap Alignment
-
-- [ ] This feature is for MVP V1
-- [ ] This feature is for V2 (Streaming & Advanced Targeting)
-- [ ] This feature is for V3 (SaaS & Analytics)
-- [ ] Outside current roadmap scope
-
-## Acceptance Criteria
-
-How would we know when this feature is complete?
-- [ ] Criterion 1
-- [ ] Criterion 2
-- [ ] Criterion 3
+Links, referencias, mockups, benchmarks.
