@@ -1,57 +1,94 @@
 # Flag Edge
 
+[![CI](https://github.com/Nxxo31/flag-edge/actions/workflows/ci.yml/badge.svg)](https://github.com/Nxxo31/flag-edge/actions/workflows/ci.yml)
+[![Go Version](https://img.shields.io/badge/Go-1.22+-00ADD8?logo=go&logoColor=white)](https://go.dev)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+
 > Feature flag system self-hosted con evaluación local en el cliente para baja latencia.
 
 Los servicios de feature flags comerciales (LaunchDarkly) son costosos a escala y añaden latencia de red en cada evaluación de flag. Flag Edge permite que la evaluación ocurra localmente en el SDK (sub-milisegundo) gracias a un modelo de configuración pre-compilada que se sincroniza en background.
 
+---
+
 ## Arquitectura
 
 ```
-┌─────────────────┐     polling     ┌─────────────────────┐
-│   Application   │◄────────────────┤   flag-edge Server  │
-│   (SDK)         │                 │   (Go HTTP API)     │
-│                 │                 │                     │
-│  ┌───────────┐  │                 │  ┌──────────────┐   │
-│  │  Local    │◄─┤  /config        │  │  Memory      │   │
-│  │  Config   │  │  /config/stream │  │  Store       │   │
-│  │  Snapshot │  │                 │  │              │   │
-│  └─────┬─────┘  │                 │  │  ┌────────┐  │   │
-│        │        │                 │  │  │ Rules  │  │   │
-│        ▼        │                 │  │  │Engine  │  │   │
-│  ┌───────────┐  │                 │  │  └───┬────┘  │   │
-│  │ Evaluate  │  │                 │  │      │       │   │
-│  │  < 1ms    │  │                 │  │  ┌───▼────┐  │   │
-│  │  (no red) │  │                 │  │  │ CRUD   │  │   │
-│  └───────────┘  │                 │  │  │ API    │  │   │
-│                 │                 │  │  └───┬────┘  │   │
-└─────────────────┘                 │  │  ┌───▼───┐  │   │
-                                    │  │  │/health│  │   │
-                                    │  │  │/flags │  │   │
-                                    │  │  │/config│  │   │
-                                    │  │  │/evaluate│ │   │
-                                    └──┴──┴───────┴──┘   │
+┌────────────────────────────────────────────────────────────────────┐
+│                         Flag Edge Server (Go)                       │
+│                                                                     │
+│  ┌─────────────────┐    ┌──────────────────────────────────────┐   │
+│  │  HTTP API (mux) │───▶│              Store Layer              │   │
+│  │                 │    │  ┌──────────┐    ┌────────────────┐  │   │
+│  │  /health        │    │  │ Memory   │ or │ SQLite (WAL)    │  │   │
+│  │  /flags (CRUD)  │    │  │ Store    │    │ + Migrations   │  │   │
+│  │  /config        │    │  └──────────┘    └────────────────┘  │   │
+│  │  /config/stream │    └──────────────────────────────────────┘   │
+│  │  /evaluate      │                   │                            │
+│  │  /metrics/*     │    ┌─────────────┴────────────────────────┐  │
+│  │  /auth/token    │    │           Auth Layer                 │  │
+│  │  /audit/*       │    │  API Key  ────▶  Mutations (POST/PUT) │  │
+│  └────────┬────────┘    │  JWT (V4) ────▶  /audit, multi-tenant │  │
+│           │             └──────────────────────────────────────┘  │
+│           ▼                                                        │
+│  ┌──────────────────────────────────────────────────────────────┐ │
+│  │                    SSE Streaming                              │ │
+│  │  /config/stream → push updates → SDK snapshot invalidation    │ │
+│  └──────────────────────────────────────────────────────────────┘ │
+└────────────────────────────────────────────────────────────────────┘
+         ▲                                        │
+         │ GET /config (poll) / SSE (stream)       │
+         │                                        ▼
+┌────────────────────────────────────────────────────────────────────┐
+│                          SDK Client (Go)                           │
+│  ┌───────────┐  ┌──────────────┐  ┌────────────────────────────┐ │
+│  │  Local    │  │  Rules Engine │  │  Sticky Bucketing (FNV hash)│ │
+│  │  Snapshot │─▶│  + Segmenting │  │  deterministic per-user     │ │
+│  │  (in-mem) │  │  (no red)     │  │  rollout per flag salt     │ │
+│  └───────────┘  └──────────────┘  └────────────────────────────┘ │
+│  Evaluate: <1ms locally, no network call                           │
+└────────────────────────────────────────────────────────────────────┘
 ```
+
+---
 
 ## Versiones
 
-### V2 (Actual)
+### V4 (Actual) — Auth, Multi-tenancy & Persistence
+
+- ✅ Autenticación JWT (`/auth/token`) con multi-tenancy
+- ✅ Persistencia SQLite (modo WAL, migraciones embebidas)
+- ✅ Audit log completo (quién cambió qué flag y cuándo)
+- ✅ Endpoints de auditoría protegidos por JWT
+
+### V3 — Metrics & Experimentation
+
+- ✅ Dashboard HTML de métricas A/B (`/metrics/dashboard`)
+- ✅ Eventos de exposición y conversión (`/metrics/events`)
+- ✅ Resúmenes estadísticos (`/metrics/summary`)
+
+### V2 — Streaming & Segmentación
+
 - ✅ Streaming en tiempo real vía SSE (`/config/stream`)
 - ✅ Segmentación avanzada con reglas por atributos (país, plan, etc.)
 - ✅ Sticky bucketing determinístico por flag (Salt)
 - ✅ `EvaluateWithContext` en SDK para pasar atributos de usuario
 - ✅ Fallback automático a polling si SSE no está disponible
 
-### V1 (Completado)
+### V1 — Core
+
 - Servidor con CRUD completo de flags (on/off + rollout por porcentaje)
 - SDK cliente que evalúa flags localmente
 - Sincronización mediante polling simple
 - Autenticación por API key
+
+---
 
 ## Empezando
 
 ### Requisitos
 
 - Go 1.22+
+- CGO habilitado (requerido por SQLite driver)
 
 ### Ejecutar localmente
 
@@ -63,20 +100,74 @@ cd flag-edge
 # Compilar
 go build -o flag-edge .
 
-# Ejecutar (usa API key por defecto en dev)
+# Ejecutar con memoria (default)
 ./flag-edge
-# o especificar dirección
+
+# Ejecutar con SQLite + JWT auth (V4)
+./flag-edge -sqlite -jwt
+
+# Especificar dirección
 ./flag-edge -addr=:8080
 ```
 
 El servidor arrancará en `http://localhost:8080` y mostrará los endpoints disponibles.
 
+### Flags de configuración
+
+| Flag | Descripción | Default |
+|------|-------------|---------|
+| `-addr` | Dirección para escuchar | `localhost:8080` |
+| `-sqlite` | Habilitar persistencia SQLite | `false` |
+| `-jwt` | Habilitar autenticación JWT (V4) | `false` |
+| `-db` | Ruta al archivo SQLite | `flagedge.db` |
+
 ### Variables de entorno
 
 | Variable | Descripción | Default |
 |----------|-------------|---------|
-| `FLAGEDGE_API_KEY` | API key para autenticación en mutaciones (POST/PUT/DELETE) | `dev-key-flag-edge-2026` |
+| `FLAGEDGE_API_KEY` | API key para autenticación en mutaciones | `dev-key-flag-edge-2026` |
 | `ADDR` | Dirección para escuchar (sobrescribe flag `-addr`) | `localhost:8080` |
+
+---
+
+## API Reference
+
+### Endpoints Públicos (sin auth)
+
+| Método | Ruta | Descripción |
+|--------|------|-------------|
+| `GET` | `/health` | Health check |
+| `GET` | `/flags` | Lista todos los flags |
+| `GET` | `/flags/{key}` | Obtiene un flag específico |
+| `GET` | `/config` | Snapshot compilado para SDKs |
+| `GET` | `/config/stream` | Streaming SSE de cambios en tiempo real |
+| `POST` | `/evaluate` | Evalúa un flag (server-side, para debugging) |
+
+### Endpoints Privados (requieren `X-API-Key` header)
+
+| Método | Ruta | Descripción |
+|--------|------|-------------|
+| `POST` | `/flags` | Crea un nuevo flag |
+| `PUT` | `/flags/{key}` | Actualiza un flag existente |
+| `DELETE` | `/flags/{key}` | Elimina un flag |
+
+### Metrics (V3)
+
+| Método | Ruta | Descripción |
+|--------|------|-------------|
+| `GET` | `/metrics/dashboard` | Dashboard HTML de métricas A/B |
+| `POST` | `/metrics/events` | Registra evento de exposición/conversión |
+| `GET` | `/metrics/summary` | Resúmenes estadísticos de todos los flags |
+
+### Auth & Multi-tenancy (V4 — requiere SQLite + JWT)
+
+| Método | Ruta | Descripción | Auth |
+|--------|------|-------------|------|
+| `POST` | `/auth/token` | Genera JWT (tenantId + apiKey) | API Key |
+| `GET` | `/audit` | Log de auditoría completo | JWT |
+| `GET` | `/audit/flags/{key}` | Log de auditoría para un flag específico | JWT |
+
+---
 
 ## Uso del SDK (Go)
 
@@ -124,6 +215,8 @@ func main() {
 }
 ```
 
+---
+
 ## Segmentación Avanzada (V2)
 
 Los flags ahora soportan reglas de segmentación basadas en atributos del usuario:
@@ -146,6 +239,8 @@ Los flags ahora soportan reglas de segmentación basadas en atributos del usuari
 - `all` (AND): el usuario debe cumplir todas las reglas
 - `any` (OR): el usuario debe cumplir al menos una regla (default)
 
+---
+
 ## Sticky Bucketing (V2)
 
 Para garantizar consistencia determinística por flag, usar el campo `salt`:
@@ -164,64 +259,7 @@ Con `salt` configurado, el hash se calcula como `fnv(userID + flagKey + salt)`, 
 - Cambiar el rollout no cambia las asignaciones existentes
 - Diferentes flags pueden tener diferentes distribuciones
 
-## API Reference
-
-### Endpoints Públicos (sin auth)
-
-| Método | Ruta | Descripción |
-|--------|------|-------------|
-| GET | `/health` | Health check |
-| GET | `/flags` | Lista todos los flags |
-| GET | `/flags/{key}` | Obtiene un flag específico |
-| GET | `/config` | Snapshot compilado para SDKs |
-| GET | `/config/stream` | Streaming SSE de cambios en tiempo real |
-
-### Endpoints Privados (requieren `X-API-Key` header)
-
-| Método | Ruta | Descripción |
-|--------|------|-------------|
-| POST | `/flags` | Crea un nuevo flag |
-| PUT | `/flags/{key}` | Actualiza un flag existente |
-| DELETE | `/flags/{key}` | Elimina un flag |
-| POST | `/evaluate` | Evalúa un flag (server-side, para debugging) |
-
-### Modelo de Flag (V2)
-
-```json
-{
-  "key": "string",
-  "enabled": true,
-  "rolloutPercentage": 80,
-  "segRules": [
-    {"field": "country", "operator": "eq", "value": "US"}
-  ],
-  "segRulesMatch": "all",
-  "salt": "my-experiment-salt",
-  "updatedAt": "2026-06-20T13:53:00Z"
-}
-```
-
-### Modelo de EvaluationRequest (V2)
-
-```json
-{
-  "userId": "string",
-  "flagKey": "string",
-  "context": {
-    "country": "US",
-    "plan": "premium"
-  }
-}
-```
-
-### Modelo de EvaluationResult
-
-```json
-{
-  "enabled": true,
-  "reason": "targeted|always_on|rollout|flag_disabled|rollout_zero"
-}
-```
+---
 
 ## Desarrollo
 
@@ -238,14 +276,20 @@ go test ./... -coverprofile=coverage.out
 go tool cover -html=coverage.out
 ```
 
+---
+
 ## Licencia
 
 MIT - ve el archivo [LICENSE](LICENSE) para más detalles.
 
+---
+
 ## Roadmap
 
-- **V1**: ✅ CRUD básico + SDK con polling + eval local
-- **V2**: ✅ Streaming en tiempo real (SSE), segmentación avanzada, sticky bucketing
-- **V3**: 📋 SaaS con panel de experimentación, análisis estadístico A/B, SDKs multi-lenguaje
-
----
+| Version | Estado | Features |
+|---------|--------|----------|
+| V1 | ✅ Completado | CRUD básico + SDK con polling + eval local |
+| V2 | ✅ Completado | Streaming SSE, segmentación avanzada, sticky bucketing |
+| V3 | ✅ Completado | Metrics dashboard, A/B testing, eventos de conversión |
+| V4 | ✅ Completado | Auth JWT, multi-tenancy, SQLite persistence, audit log |
+| V5 | 📋 Planeado | SDKs multi-lenguaje, panel de experimentación web, análisis Bayesiano |
