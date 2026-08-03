@@ -217,6 +217,93 @@ Checks if the client has received at least one configuration update.
 
 ---
 
+### StartWithWS (V5)
+
+```go
+func (c *Client) StartWithWS() chan struct{}
+```
+
+Connects to the server's `/ws/flags` WebSocket endpoint (with fallback to the legacy `/ws` path) and streams `snapshot`/`update` messages into the local cache. Reconnects automatically with exponential backoff (1s → 30s cap) on connection loss. Does **not** fall back to other transports — use `Start()` for the full cascade.
+
+The server sends a `snapshot` immediately on connect, then `update` on every flag mutation. A server-initiated ping arrives every 60s; the client pong handler extends the read deadline. If the server sends an application-level `{"type":"ping"}`, the client responds `{"type":"pong"}`.
+
+**Returns**
+
+`chan struct{}` - A stop channel. Close it to shut down the connection and all spawned goroutines cleanly.
+
+**Example**
+
+```go
+stop := client.StartWithWS()
+defer close(stop)
+```
+
+---
+
+### StartWithSSE (V2)
+
+```go
+func (c *Client) StartWithSSE() chan struct{}
+```
+
+Connects to `/config/stream` (Server-Sent Events) and streams `ConfigSnapshot` JSON entries into the local cache. Returns if the SSE connection fails (the caller or `Start()` handles fallback).
+
+**Returns**
+
+`chan struct{}` - A stop channel.
+
+---
+
+### Start (recommended)
+
+```go
+func (c *Client) Start() <-chan struct{}
+```
+
+High-level orchestrator that cascades `WebSocket → SSE → polling`, waiting up to 10 seconds per transport before falling back. This is the recommended entry point for background sync — clients with a WebSocket-capable server get push updates; clients behind restrictive proxies transparently degrade to SSE then polling.
+
+**Returns**
+
+`<-chan struct{}` - A stop channel. Close it to stop all active sync methods cleanly.
+
+**Example**
+
+```go
+stop := client.Start()
+defer close(stop)
+result, _ := client.Evaluate("user-123", "welcome-banner")
+```
+
+---
+
+### StopWS
+
+```go
+func (c *Client) StopWS()
+```
+
+Best-effort stop of an active WebSocket connection. Prefer closing the stop channel returned by `StartWithWS()`/`Start()`. Safe to call multiple times; no-op if no WS is running.
+
+---
+
+### SetOnUpdate
+
+```go
+func (c *Client) SetOnUpdate(fn func())
+```
+
+Registers a callback invoked after every successful local-cache update from any transport (polling, SSE, or WebSocket). Useful for triggering UI re-renders. The callback runs after the cache is fully swapped, so it is safe to call `GetFlag`/`Evaluate` from within it.
+
+**Example**
+
+```go
+client.SetOnUpdate(func() {
+    fmt.Println("flags updated — re-render")
+})
+```
+
+---
+
 ## Evaluation Reasons
 
 | Reason | Description |

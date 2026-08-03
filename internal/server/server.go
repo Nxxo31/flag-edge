@@ -120,10 +120,17 @@ func (s *Server) routes() {
 		auditRouter.HandleFunc("/flags/{key}", s.listAuditForFlag).Methods(http.MethodGet)
 	}
 
-	// WebSocket endpoint for real-time updates
-	s.router.HandleFunc("/ws", func(w http.ResponseWriter, r *http.Request) {
-		ws.ServeWs(s.wsHub, w, r)
-	})
+	// WebSocket endpoint for real-time flag updates (V5).
+	// The server sends typed {type, payload} messages:
+	//   - "snapshot" (full config on connect)
+	//   - "update"   (incremental change broadcast after flag mutation)
+	// Both /ws/flags (canonical) and /ws (legacy) are supported so
+	// existing SDK clients keep working.
+	serveWS := func(w http.ResponseWriter, r *http.Request) {
+		ws.ServeWs(s.wsHub, s.store, w, r)
+	}
+	s.router.HandleFunc("/ws/flags", serveWS).Methods(http.MethodGet)
+	s.router.HandleFunc("/ws", serveWS).Methods(http.MethodGet)
 
 	// Config snapshot para SDKs (público para que SDKs polling lo consuman)
 	s.router.HandleFunc("/config", s.getConfig).Methods(http.MethodGet)

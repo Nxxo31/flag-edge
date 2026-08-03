@@ -107,6 +107,8 @@ func main() {
 	fmt.Println("  DELETE /flags/{key}         - delete flag (auth required)")
 	fmt.Println("  GET    /config              - get config snapshot for SDKs")
 	fmt.Println("  GET    /config/stream       - SSE streaming config (real-time updates)")
+	fmt.Println("  GET    /ws/flags            - WebSocket streaming (V5 real-time, bidirectional)")
+	fmt.Println("  GET    /ws                  - WebSocket streaming (legacy alias)")
 	fmt.Println("  POST   /evaluate            - evaluate flag for user")
 	fmt.Println("  --- Metrics Dashboard (V3) ---")
 	fmt.Println("  GET    /metrics/dashboard   - A/B metrics dashboard (HTML)")
