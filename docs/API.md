@@ -270,6 +270,79 @@ Evaluate a flag for a specific user. Server-side evaluation for debugging. Requi
 
 ---
 
+#### GET /ws/flags
+
+WebSocket bidirectional streaming endpoint for real-time flag configuration updates (V5). The legacy `/ws` path is an alias and routes to the same handler.
+
+**Protocol**
+
+The server sends typed `{type, payload}` JSON messages on the WebSocket:
+
+**Server → Client**
+
+| type       | payload          | description                                   |
+|------------|------------------|-----------------------------------------------|
+| `snapshot` | `ConfigSnapshot` | Full config on connect (initial sync)         |
+| `update`   | `ConfigSnapshot` | Broadcast after any flag mutation (CRUD)      |
+| `pong`     | `{}`             | Reply to a client `ping` keepalive            |
+
+**Client → Server**
+
+| type        | payload | description                               |
+|-------------|---------|-------------------------------------------|
+| `ping`      | `{}`    | Client-initiated keepalive probe          |
+| `subscribe` | `{}`    | Reserved (future subset filtering); no-op |
+
+**ConfigSnapshot**
+
+```json
+{
+  "flags": [ { "key": "...", "enabled": true, "rolloutPercentage": 50 } ],
+  "generated": "2026-08-03T12:00:00Z"
+}
+```
+
+**Heartbeat**
+
+- Server-initiated: server sends a WebSocket `ping` control frame every 60s; the client `pong` handler extends the read deadline to 70s.
+- Client-initiated: the client may send an `application-level` `{"type":"ping"}` message; the server replies `{"type":"pong","payload":{}}`.
+- If no pong is received within the 70s read deadline, the connection is closed and the client reconnects with exponential backoff (1s → 30s cap).
+
+**Example — wscat**
+
+```bash
+# Install wsca: npm i -g wscat
+wscat -c http://localhost:8080/ws/flags
+# Server immediately sends:
+# {"type":"snapshot","payload":{"flags":[...],"generated":"..."}}
+# Send a keepalive ping:
+> {"type":"ping"}
+# Server replies:
+# < {"type":"pong","payload":{}}
+# Mutate a flag (e.g. POST /flags) → server broadcasts:
+# < {"type":"update","payload":{"flags":[...],"generated":"..."}}
+```
+
+**Example — Go SDK**
+
+```go
+client := sdk.NewClient("http://localhost:8080")
+stop := client.StartWithWS() // WebSocket + exponential backoff reconnect
+defer close(stop)
+// Evaluate locally from the cached snapshot
+result, _ := client.Evaluate("user-123", "welcome-banner")
+```
+
+---
+
+#### GET /config/stream
+
+Server-Sent Events streaming endpoint for real-time config updates (V2, retained for clients without WebSocket support). Logs each `ConfigSnapshot` as a JSON-encoded line; a new client receives the initial snapshot on connect, followed by one line per flag mutation.
+
+The SDK's `Start()` cascades `ws → sse → polling` transparently, so SSE clients with a WebSocket-capable server will use WS instead.
+
+---
+
 ## Example Usage
 
 ### Create a Flag
