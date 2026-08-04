@@ -76,7 +76,7 @@ Servicio de feature flags self-hosted con evaluación local en el SDK (sub-milis
 | R-11 | Cálculo de uplift, p-value, significancia | internal/metrics | ✅ | Z-test tests |
 | R-12 | Autenticación JWT multi-tenant | internal/auth/jwt.go | ✅ | jwt_test.go |
 | R-13 | Audit log por mutación | internal/audit/audit.go | ✅ | audit_test.go |
-| R-14 | WebSocket streaming (V5) | internal/server | ⏳ | Pendiente — Issue #1 |
+| R-14 | WebSocket streaming (V5) | internal/ws, internal/server, internal/sdk | ✅ | go build + go vet + wscat manual |
 
 ---
 
@@ -100,7 +100,7 @@ El dashboard A/B usa un Z-test simplificado para comparar tasas de conversión c
 | Lenguaje | Go 1.22 | Rust, Java | Concurrencia suficiente con menor costo de desarrollo; el cuello real es distribución de config, no cómputo intensivo |
 | Base de datos | SQLite (mattn/go-sqlite3) | Postgres, Redis, Memory-only | Single-file embebido; V1 usó memory, V3 persiste; Postgres solo cuando se necesite multi-instancia horizontal |
 | Auth | golang-jwt/v5 | API key simple (V1) | Multi-tenant exige scopes y expiración; API key simple era insuficiente para aislamiento de inquilinos |
-| Streaming | SSE (net/http) | WebSocket, long-polling | SSE es unidireccional servidor→cliente, perfecto para push de config; fallback a polling si no disponible; WebSocket es overkill hasta V5 |
+| Streaming | WebSocket (gorilla/websocket) + SSE (net/http stdlib) | long-polling | WebSocket aporta bidireccionalidad V5 (ping/pong heartbeat bidireccional + SDK reconnect con backoff exponencial 1s→30s); SSE se mantiene como fallback para proxies que bloquean WS; `Start()` del SDK cascadea ws → sse → polling transparentemente |
 | Dashboard | HTML/CSS/JS inline | React SPA externa | Para MVP de métricas, inline evita build step; cuando se necesite interactividad compleja se extrae a SPA |
 | Stats | Z-test manual | Librería estadística (gonum) | Una sola fórmula (dos proporciones) no justifica una dependencia; gonum se añadirá solo si se modelan más tests |
 
@@ -121,7 +121,7 @@ El dashboard A/B usa un Z-test simplificado para comparar tasas de conversión c
 
 | ID | Descripción | Prioridad | Issue |
 |----|-------------|-----------|-------|
-| B-1 | V5 — WebSocket streaming bidireccional | Alta | #1 |
+| B-1 | V5 — WebSocket streaming bidireccional | Alta | ✅ #1 — implementado en #1/60ae2f4 |
 | B-2 | Autenticación avanzada (RBAC por tenant) | Media | #1 |
 | B-3 | Multi-tenancy completo (isolación de datos) | Media | #1 |
 | B-4 | SDKs multi-lenguaje (Python, JS) | Baja | — |
