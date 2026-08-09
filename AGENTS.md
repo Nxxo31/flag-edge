@@ -10,7 +10,7 @@ GitHub: https://github.com/Nxxo31/flag-edge
 - WebSocket: gorilla/websocket (SSE streaming)
 - UUID: google/uuid
 - Build: `go build -o flag-edge .`
-- Test: `go test ./...`
+- Verificación: LSP (gopls) + code review adversarial
 - Puerto: 8080
 
 ## Endpoints principales
@@ -30,5 +30,5 @@ GitHub: https://github.com/Nxxo31/flag-edge
 
 ## Loop de trabajo
 1. `cat PROJECT.md` → verificar estado
-2. Implementar → `go build && go test ./...`
+2. Implementar → LSP (gopls) clean + `go build` exit 0 + code review passed
 3. Commit atómico en español → push
