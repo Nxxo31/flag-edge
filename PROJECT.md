@@ -1,6 +1,6 @@
 # PROJECT.md — Flag Edge
 
-> **Estado:** Activo | **Versión:** 3.0.0 | **Última actualización:** 2026-07-31
+> **Estado:** RELEASED ✅ | **Versión:** 1.0 (tag v1.0) | **Última actualización:** 2026-08-04
 
 ---
 
